@@ -1,0 +1,93 @@
+x-app: &app
+  build: .
+  restart: unless-stopped
+  environment: &common_env
+    DB_PASSWORD: ${FARM_PASSWORD:?Run bash setup.sh first}
+    MODEL: ${FARM_MODEL:-qwen3:8b}
+    BROKER: redis://redis:6379/0
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    ollama:
+      condition: service_started
+services:
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - ./models/ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_KEEP_ALIVE: 15m
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_NO_CLOUD: "1"
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: farm
+      POSTGRES_PASSWORD: ${FARM_PASSWORD:?Run bash setup.sh first}
+    volumes:
+      - farm_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "farm"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+  api:
+    <<: *app
+    environment:
+      <<: *common_env
+      FARM_MODEL_KEY: ${FARM_MODEL_KEY:-}
+    command: uvicorn api:app --host 0.0.0.0 --port 8000
+    ports:
+      - "${FARM_BIND:-127.0.0.1}:${FARM_PORT:-8081}:8000"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 12
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    restart: unless-stopped
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=384m,mode=1777
+    mem_limit: 1536m
+    pids_limit: 200
+    init: true
+    volumes:
+      - render_exchange:/exchange
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time,os;assert time.time()-os.stat('/exchange/heartbeat.json').st_mtime<45"]
+      interval: 8s
+      timeout: 4s
+      retries: 5
+  worker:
+    volumes:
+      - render_exchange:/exchange
+    <<: *app
+    command: python -m celery -A jobs:queue worker -P solo -l INFO
+  scheduler:
+    depends_on:
+      api:
+        condition: service_healthy
+    <<: *app
+    command: python scheduler.py
+volumes:
+  farm_pg:
+  render_exchange:

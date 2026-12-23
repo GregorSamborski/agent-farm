@@ -1,0 +1,39 @@
+name: Agent Farm CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest -v
+
+      - name: Validate shell scripts
+        run: |
+          bash -n setup.sh
+          bash -n demo.sh
+
+      - name: Validate Docker Compose configurations
+        env:
+          FARM_PASSWORD: ci-test-only
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.yaml -f compose.amd.yaml config --quiet
+          docker compose -f compose.yaml -f compose.nvidia.yaml config --quiet

@@ -1,0 +1,60 @@
+# Environment and secrets
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Local runtime
+models/
+logs/
+data/
+*.sqlite*
+*.db
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Local Docker configuration
+compose.override.yaml
+compose.override.yml
+
+# Historical deployments
+/agent-farm-*/
+/agent-farm-*.sh
+/.pre-agent-farm-*/
+/.before-*/
+/live-*.sh
+/restart-*.sh
+/sztygar-*.sh
+
+# Backups
+*.bak
+*.before-*
+*.pre-*
+*.old
+*.orig
+.gitignore.farm
+
+# Archives
+*.zip
+*.tar.gz
+*.7z
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Legacy installers
+/install-dashboard.sh
+/install-panel.sh
+compose.local.yaml
