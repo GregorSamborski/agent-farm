@@ -54,7 +54,136 @@ def three_lives(page):
     return ""
 
 
-def test_project(pw, files, game=False):
+def run_cases(browser,route,url,cases):
+    import re
+    rows=[]
+    captures=0
+    deadline=time.monotonic()+75
+    for case in cases[:12]:
+        row=dict(status="UNVERIFIED",detail="Browser time budget exceeded")
+        rows.append(row)
+        row["trace"]=[]
+        event=None
+        page=None
+        begin=time.monotonic()
+        if time.monotonic()>=deadline:continue
+        context=browser.new_context(service_workers="block",accept_downloads=False,viewport={"width":960,"height":600})
+        try:
+            context.route("**/*",route)
+            page=context.new_page()
+            errors=[]
+            page.on("pageerror",lambda e: errors.append(str(e)[:160]))
+            page.set_default_timeout(1200)
+            page.goto(url,wait_until="load",timeout=2500)
+            page.wait_for_timeout(150)
+            def locate(s):
+                sel=s["selector"].strip()
+                if not re.fullmatch(r"[a-zA-Z0-9_#. -]+",sel):raise ValueError("Unsupported selector")
+                loc=page.locator("css="+sel)
+                if s.get("label"):
+                    if s["action"] not in ("click","hover"):raise ValueError("Invalid label")
+                    loc=loc.filter(has_text=re.compile("^"+re.escape(s["label"])+"$"))
+                return loc
+            def sample(s):
+                loc=locate(s)
+                if not loc.is_visible():raise ValueError("Element not visible: "+s["selector"])
+                if s["action"]=="changed_text":return loc.inner_text()
+                return loc.evaluate("""el=>{
+                  if(!(el instanceof HTMLCanvasElement)||el.width*el.height>4000000)throw Error('Unsupported canvas');
+                  const c=el.getContext('2d');if(!c)throw Error('Requires 2D context');
+                  const a=new Uint32Array(c.getImageData(0,0,el.width,el.height).data.buffer);
+                  let h=0,drawn=false;for(let i=0;i<a.length;i++){h=(Math.imul(h,31)+a[i])|0;if(a[i]!=a[0])drawn=true}
+                  return [h,drawn]}""")
+            steps=case["steps"]
+            visual=case.get("visual") is True
+            frames=[]
+            started=time.monotonic()
+            def capture(action):
+                raw=page.screenshot(type="jpeg",quality=65,timeout=3000)
+                if len(raw)>200000:raise ValueError("Frame too large")
+                image=base64.b64encode(raw).decode()
+                frames.append(dict(number=len(frames)+1,ms=round(1000*(time.monotonic()-started)),
+                                   action=action,changed=bool(frames and frames[-1]["image"]!=image),image=image))
+            if visual:
+                if not 1<=len(steps)<=5:raise ValueError("Invalid visual sequence")
+                capture("start")
+            before={i:sample(s) for i,s in enumerate(steps) if s["action"] in ("changed_canvas","changed_text")}
+            for i,s in enumerate(steps):
+                if time.monotonic()>deadline:raise ValueError("Browser time budget exceeded")
+                a=s["action"]; v=s.get("value","")
+                step_start=time.monotonic()
+                event=dict(step=i+1,action=a,selector=s.get("selector",""),status="INCOMPLETE")
+                row["trace"].append(event)
+                if a=="manual":raise ValueError("Manual check required")
+                if a=="wait":page.wait_for_timeout(min(int(v),45000))
+                elif a=="key":page.keyboard.press(v)
+                elif a=="fill":locate(s).fill(v)
+                elif a=="select":locate(s).select_option(value=v)
+                elif a=="hover":locate(s).hover()
+                elif a=="click":
+                    pos=dict(x=s["x"],y=s["y"]) if s.get("x",-1)>=0 else None
+                    locate(s).click(position=pos)
+                else:
+                    until=min(deadline,time.monotonic()+max(0,min(s.get("timeout_ms",0),45000))/1000)
+                    page.wait_for_timeout(100)
+                    loc=locate(s)
+                    while True:
+                        present=loc.count()>0
+                        visible=present and loc.is_visible()
+                        ok=visible
+                        actual="visible" if visible else "hidden" if present else "missing"
+                        if a=="hidden":
+                            ok=present and not visible
+                        elif visible:
+                            if a in ("text","exact_text"):
+                                actual=loc.inner_text()
+                                if a=="exact_text":ok=actual.strip()==v.strip()
+                                else:
+                                    pattern=(r"(?<!\d)" if v[:1].isdigit() else "")+re.escape(v)+(r"(?!\d)" if v[-1:].isdigit() else "")
+                                    ok=bool(re.search(pattern,actual))
+                            elif a=="value":
+                                actual=loc.input_value() if loc.evaluate("e=>e.tagName")!="SELECT" else loc.evaluate("e=>e.value")
+                                ok=v==actual
+                            elif a in ("enabled","disabled","checked"):
+                                actual=str(loc.is_checked() if a=="checked" else loc.is_enabled())
+                                ok=actual==("False" if a=="disabled" else "True")
+                            elif a=="drawn":
+                                ok=sample(s)[1];actual="drawn" if ok else "uniform"
+                            elif a in ("changed_canvas","changed_text"):
+                                now=sample(s);ok=now!=before[i]
+                                actual=now if a=="changed_text" else ("changed" if ok else "unchanged")
+                            elif a!="visible":raise ValueError("Unsupported assertion")
+                        event["observed"]=actual[:160]
+                        if ok:break
+                        if time.monotonic()>=until:
+                            raise AssertionError(f'{a} {s["selector"]} expected {v or a}, observed {actual[:100]}')
+                        page.wait_for_timeout(100)
+                event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)))
+                if visual:capture(s)
+            if errors or page.url!=url:raise AssertionError(str(errors[:1]) or "Navigation")
+            if visual:row.update(status="CAPTURED",frames=frames,detail="Visual sequence")
+            else:row.update(status="PASS",detail="Browser assertions passed")
+        except AssertionError as exc:
+            row.update(status="FAIL",detail=str(exc)[:220])
+        except Exception as exc:
+            row.update(detail=str(exc)[:220])
+        finally:
+            try:
+                row["elapsed_ms"]=round(1000*(time.monotonic()-begin))
+                if event and event["status"]=="INCOMPLETE":
+                    event.update(status=row["status"],ms=round(1000*(time.monotonic()-step_start)))
+                if page and not case.get("visual") and row["status"]!="PASS" and captures<2:
+                    captures+=1
+                    raw=page.screenshot(type="jpeg",quality=55,timeout=1400)
+                    if len(raw)<=150000:row["failure_image"]=base64.b64encode(raw).decode()
+                row["visible_text"]=page.locator("body").inner_text(timeout=500)[:360]
+            except Exception:
+                pass
+            context.close()
+    return rows
+
+
+def test_project(pw, files, game=False, entry=None, cases=None):
     browser = pw.chromium.launch(
         executable_path=os.getenv("CHROMIUM_BIN", "/usr/bin/chromium"),
         args=["--disable-dev-shm-usage", "--disable-background-networking"],
@@ -67,35 +196,36 @@ def test_project(pw, files, game=False):
         )
         errors = []
         page = ctx.new_page()
-        # Parse a classic script with V8, without executing the project.
-        session = ctx.new_cdp_session(page)
-        session.send("Runtime.enable")
-        failure = session.send(
-            "Runtime.compileScript",
-            {
-                "expression": files["app.js"],
-                "sourceURL": "app.js",
-                "persistScript": False,
-            },
-        ).get("exceptionDetails")
-        session.detach()
-        if failure:
-            line = failure.get("lineNumber", 0)
-            col = failure.get("columnNumber", 0)
-            msg = (
-                failure.get("exception", {}).get("description")
-                or failure.get("text", "Syntax error")
-            ).splitlines()[0][:180]
-            lines = files["app.js"].split("\n")
-            excerpt = (
-                lines[line][max(0, col - 85) : col + 85] if line < len(lines) else ""
-            )
-            return dict(
-                issues=[f"app.js:{line+1}:{col+1} {msg} near {excerpt}"],
-                syntax=msg,
-                image="",
-                after="",
-            )
+        if not entry:
+            # Parse a classic script with V8, without executing the project.
+            session = ctx.new_cdp_session(page)
+            session.send("Runtime.enable")
+            failure = session.send(
+                "Runtime.compileScript",
+                {
+                    "expression": files["app.js"],
+                    "sourceURL": "app.js",
+                    "persistScript": False,
+                },
+            ).get("exceptionDetails")
+            session.detach()
+            if failure:
+                line = failure.get("lineNumber", 0)
+                col = failure.get("columnNumber", 0)
+                msg = (
+                    failure.get("exception", {}).get("description")
+                    or failure.get("text", "Syntax error")
+                ).splitlines()[0][:180]
+                lines = files["app.js"].split("\n")
+                excerpt = (
+                    lines[line][max(0, col - 85) : col + 85] if line < len(lines) else ""
+                )
+                return dict(
+                    issues=[f"app.js:{line+1}:{col+1} {msg} near {excerpt}"],
+                    syntax=msg,
+                    image="",
+                    after="",
+                )
         page.set_default_timeout(3200)
         page.on(
             "pageerror",
@@ -103,7 +233,7 @@ def test_project(pw, files, game=False):
         )
         page.on("dialog", lambda d: d.dismiss())
 
-        def route(r):
+        def classic_route(r):
             for name, mime in [
                 ("index.html", "text/html"),
                 ("style.css", "text/css"),
@@ -118,8 +248,29 @@ def test_project(pw, files, game=False):
                     )
             r.abort()
 
-        ctx.route("**/*", route)
-        page.goto("https://preview.invalid/index.html", wait_until="load")
+        entry_url = "https://preview.invalid/" + (entry or "index.html")
+        if entry:
+            from urllib.parse import unquote
+            received = set()
+            def issue(msg):
+                if len(errors)<8 and msg not in errors:
+                    errors.append(msg[:250])
+            page.on("console",lambda msg:issue(msg.text) if msg.type=="error" else None)
+            def route(r):
+                req=r.request
+                url=urlsplit(req.url)
+                path=unquote(url.path[1:])
+                if (url.scheme!="https" or url.netloc!="preview.invalid" or req.method!="GET"
+                        or path not in files or any(p in ("",".","..") for p in path.split("/"))):
+                    issue("Missing or blocked resource: "+req.url.split("?")[0])
+                    return r.abort()
+                item=files[path]
+                received.add(path)
+                return r.fulfill(content_type=item["mime"],body=base64.b64decode(item["data"],validate=True))
+        else:
+            route=classic_route
+        ctx.route("**/*",route)
+        page.goto(entry_url, wait_until="load")
         page.wait_for_timeout(650)
         if not page.evaluate(
             """() => !!(document.body.innerText.trim() || document.querySelector('canvas,svg,img,input'))"""
@@ -171,16 +322,19 @@ def test_project(pw, files, game=False):
                 if issue:
                     errors.append(issue)
         else:
-            for key in ("Enter", "ArrowRight", "ArrowDown", "Space"):
+            for key in (() if cases else ("Enter", "ArrowRight", "ArrowDown", "Space")):
                 page.keyboard.press(key)
                 page.wait_for_timeout(120)
             page.wait_for_timeout(300)
             after = None
-        if page.url != "https://preview.invalid/index.html":
+        if page.url != entry_url:
             errors.append("Unexpected navigation")
         return {
+            "observed": page.evaluate("""() => Array.from(document.querySelectorAll('[id],button,canvas,[role]')).filter(e=>e.getClientRects().length).slice(0,32).map(e=>({tag:e.tagName,id:e.id.slice(0,80),text:(e.innerText||'').slice(0,160)}))""") if cases else [],
+            "qa_results": run_cases(browser,route,entry_url,cases) if cases and not errors else [],
             "after": base64.b64encode(after).decode() if after else "",
             "issues": errors[:6],
+            "resources": sorted(received)[:64] if entry else [],
             "image": base64.b64encode(shot).decode(),
         }
     finally:
@@ -264,9 +418,11 @@ def render(job):
     info = json.loads((job / "input.json").read_text())
     if "project" in info:
         with sync_playwright() as pw:
+            if info.get("entry"):
+                return test_project(pw,info["project"],info.get("game",False),info["entry"],info.get("cases"))
             if "main.py" in info["project"]:
                 return python_tests(pw, info["project"])
-            return test_project(pw, info["project"], info.get("game", False))
+            return test_project(pw, info["project"], info.get("game", False),cases=info.get("cases"))
     url = info["url"]
     origin = urlsplit(url)
     first = True
@@ -337,7 +493,7 @@ def serve():
                 continue
             try:
                 subprocess.run(
-                    [sys.executable, __file__, str(job)], timeout=30, check=True
+                    [sys.executable, __file__, str(job)], timeout=90, check=True
                 )
             except Exception:
                 if job.exists():

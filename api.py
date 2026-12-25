@@ -7,6 +7,8 @@ from jobs import agents, engine, meta, tasks, c, s, submit
 @asynccontextmanager
 async def startup(app):
     meta.create_all(engine)
+    import farm_stats
+    farm_stats.backfill(engine)
     yield
 
 
@@ -51,7 +53,7 @@ def get(key: str):
         row = (
             db.execute(
                 s.select(
-                    c.id, c.agent, c.status, c.created, c.attempts, c.result, c.error
+                    c.id, c.agent, c.status, c.created, c.attempts, c.result, c.error, c.text
                 ).where(c.id == key)
             )
             .mappings()
@@ -60,6 +62,17 @@ def get(key: str):
     if not row:
         raise HTTPException(404, "Unknown task")
     data=dict(row)
+    text=data.pop("text")
+    if data["agent"]=="developer" and not data.get("result"):
+        import json
+        try:
+            brief=json.loads(text)
+            data["selected_team"]={k:brief[k] for k in ("manager","model","alternate","third",
+                "reviewer","diagnostician","architect","qa_model","panel","audit","name","prompt","kind","workspace",
+                "minutes","repairs","restarts","thinking","team_rules","operation","skip_blocked",
+                "lock_html","game","lives","verbose","adaptive","smart_route","explore","profile","prefer_loaded","auto_split","evidence_review","specialize","experiment","parallel_edits") if isinstance(brief,dict) and k in brief}
+        except (ValueError,TypeError):
+            pass
     if data["agent"]=="developer" and data.get("result"):
         data["result"].pop("snapshots",None)
         if data["status"]=="running":
@@ -82,4 +95,23 @@ import model_admin
 model_admin.mount(app)
 import developer
 developer.mount(app)
-app.version = "0.9.18"
+import build_control
+build_control.mount(app)
+import farm_workspace
+farm_workspace.mount(app)
+app.version = "0.28.2"
+
+@app.get("/statistics")
+def statistics_page():
+    from fastapi.responses import HTMLResponse
+    from statistics_ui import PAGE
+    return HTMLResponse(PAGE)
+
+@app.get("/statistics/data")
+def statistics_data(days:int=0):
+    import farm_stats
+    if days not in (0,7,30):raise HTTPException(422,"Choose 0, 7 or 30 days")
+    return farm_stats.report(engine,days)
+
+import workspace_queue
+workspace_queue.mount(app)

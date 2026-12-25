@@ -23,13 +23,49 @@ button.removeProject{color:#ffac98;background:#271c1c;border-color:#764239;margi
 .modelPair>div,.modelPair select{min-width:0;width:100%}.modelPair select{height:44px}
 .modelPair>div:last-child select{padding-inline:6px;font-size:13px}
 .modelPair select:disabled{color:#97a4a8;background:#242d32;border-color:#374247;opacity:1;cursor:not-allowed}
+[hidden]{display:none!important}
+body{max-width:1800px;padding-inline:clamp(16px,2.5vw,44px)}
+main{grid-template-columns:minmax(320px,26%) minmax(0,1fr) minmax(302px,23%);align-items:start}
+main>*{min-width:0}
+#buildSide{position:sticky;top:14px;max-height:calc(100dvh - 28px);overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;scrollbar-color:#45636a transparent}
+.sideHead{padding:0 3px 14px}
+.sideHead small{margin:4px 0 0;font:13px monospace}
+#buildSide details,#sideEmpty{background:#192329;border:1px solid #304047;border-radius:14px;margin:0 0 12px}
+#sideEmpty{padding:16px}
+#buildSide summary{font-weight:650;color:#edf6f6;padding:14px 16px}
+#buildSide summary::marker{color:#86edbe}
+#sideCount{float:right;color:#86edbe;background:#203d39;font-size:13px;border-radius:10px;padding:1px 9px}
+.agentRow{padding:13px 16px;border-top:1px solid #304047;font-size:14px}
+.agentRow small{margin:2px 0 6px;font-size:12px}
+.actionLine{color:#cfdee3;font-size:13px}
+.agentRow.isLive{background:#102923;box-shadow:inset 3px 0 #86edbe}
+.isLive .actionLine{color:#86edbe}
+.setting{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;font-size:13px;border-top:1px solid #304047;color:#abc0c8}
+.setting b{color:#edf6f6;text-align:right;font-weight:550;min-width:0}
+#sidePrompt,#sideRules{margin:0;padding:0 16px 15px;white-space:pre-wrap;font-size:14px}
+@media(max-width:1150px) and (min-width:761px){
+ main{grid-template-columns:minmax(300px,36%) minmax(0,1fr);grid-template-rows:auto 1fr}
+ main>div:first-child{grid-row:1/3}
+ #buildSide{grid-column:2;grid-row:1;position:static;max-height:none}
+ #out{grid-column:2;grid-row:2}
+}
+@media(max-width:760px){#buildSide{position:static;max-height:none;width:100%;order:1}main>div:first-child{width:100%}#out{order:2}article,form{padding:15px}}
+.grid14{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:15px 0}.lane14,.card14{padding:10px;border-radius:10px;background:#101b22;overflow-wrap:anywhere}.card14{background:#1d3039;margin:8px 0}.card14 summary{font-size:14px}.card14 button,#draftBoard button{padding:6px 9px}.card14 label{margin:6px 0}@media(max-width:850px){.grid14{grid-template-columns:1fr}}
+#follow>div{padding:0 15px 15px}#follow textarea{min-height:92px}#follow button{padding:7px 10px}#followCount{color:#86edbe;font-size:13px}.followItem{border-top:1px solid #37484e;padding-top:12px;margin-top:12px}.followItem p{margin:8px 0}#followMessage{color:#ffd490}
 </style>
-<div class="row"><h1>Developer</h1><span>Web · Python CLI</span></div>
+<div class="row"><h1>Developer</h1><a href="/workspace">Workspaces</a><span>Web · Python CLI</span></div>
 <div id="error" role="alert"></div>
 <main><div><form id="form"><div class="row"><h2 id="title">New project</h2><button type="button" id="example">Example</button></div>
+<label for="workspace">Source</label><select id="workspace"><option value="">Standard Developer project</option></select>
+<small hidden id="wsHint">Local branch work · commit manual edits first. Each accepted step creates a commit. Use numbered steps to control order. Text projects only. No dependency installation or panel voting. Review changes in Workspaces.</small>
 <label for="kind">Project type</label><select id="kind"><option value="web">Web · HTML / CSS / JS</option><option value="python">Python CLI · unittest</option></select>
 <label for="name">Project name</label><input id="name" maxlength="80" required placeholder="Orbit runner">
 <label for="prompt">Brief or requested changes</label><textarea id="prompt" maxlength="2500" minlength="3" required placeholder="Describe the interface, controls and expected behaviour."></textarea>
+<details id="draftBoard" hidden><summary>Workspace backlog</summary>
+<small>Optional. Add up to 12 ordered cards to replace automatic planning. TEST, REVIEW and DIAGNOSE are read-only. The brief remains the overall goal.</small>
+<div id="draftCards"></div><button id="newCard" type="button">+ Card</button>
+<small>Drafts store the brief and cards in this browser only. Avoid secrets.</small>
+<button type="button" id="saveBoard">Save draft</button> <button type="button" id="loadBoard">Load</button> <button type="button" id="forgetBoard">Delete draft</button><small id="boardMsg"></small></details>
 <div id="project-manager">
 <label for="manager">Sztygar (Project Manager)</label><select id="manager"><option value="">Off · standard planning</option></select>
 <small>Manager assigns tasks and checks each result. A numbered list of 2 to 6 lines fixes the order. The manager never edits files.</small>
@@ -42,6 +78,21 @@ button.removeProject{color:#ffac98;background:#271c1c;border-color:#764239;margi
 <div id="panelBox" hidden><small>Existing projects only. Main reviewer plus selected models, one at a time. Uses the build time budget.</small>
 <button type="button" id="allVotes">Select all</button> <button type="button" id="noVotes">Clear choices</button><div id="votes"></div></div>
 </div>
+<div id="specialists" hidden>
+<label for="experiment">A/B experiments</label>
+<select id="experiment"><option value="off">Off</option><option value="rescue">Rescue after 3 rejections or a repair loop</option><option value="first">Compare from first edit</option></select>
+<label><input id="parallelEdits" type="checkbox" disabled> Generate both edits concurrently</label>
+<small>One comparison per stage. Two temporary branches, same source excerpts. Parallel requests can increase memory use and may queue in Ollama. Browser checks run sequentially.</small>
+<label for="profile">Execution profile</label>
+<select id="profile"><option value="fast">Fast</option><option value="balanced" selected>Balanced</option><option value="quality">Quality</option></select>
+<small id="profileInfo"></small>
+<label><input id="preferLoaded" type="checkbox" checked> Prefer developers loaded on GPU</label>
+<small>Requires automatic ranking. Explicit handoffs take priority.</small>
+<label for="architect">Architect</label><select id="architect"><option value="">Off</option></select>
+<small>One read-only design pass before planning. Uses source excerpts.</small>
+<label for="qa_model">QA engineer</label><select id="qa_model"><option value="">Off</option></select>
+<small>Plans and repairs browser tests. Enable Automatic QA for scenarios and failure rechecks.</small>
+</div>
 <label for="reviewer">Code reviewer</label><select id="reviewer"><option value="">Off</option></select>
 <label for="diagnostician">Final reviewer + failure analyst · thinking when supported</label>
 <select id="diagnostician"><option value="">Off</option></select>
@@ -50,6 +101,29 @@ button.removeProject{color:#ffac98;background:#271c1c;border-color:#764239;margi
 <small id="retryHelp">Off · no automatic restarts</small>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label for="minutes">Minutes (1-240)</label><input id="minutes" type="number" min="1" max="240" required value="15"></div>
 <div><label for="repairs">Repairs (0-50)</label><input id="repairs" type="number" min="0" max="50" required value="3"></div></div>
+<details id="recoverySettings" hidden><summary>Workspace · diagnostics and limits</summary>
+<label><input type="checkbox" id="autonomy" checked style="width:auto"> Autonomous diagnosis</label>
+<label><input type="checkbox" id="delegation" checked style="width:auto"> Agent delegation</label>
+<small>Requires autonomous diagnosis. Up to two handoff decisions and one manager ruling per incident.</small>
+<small>Uses extra local model calls after failures. Select a different Final reviewer for independent diagnosis. Diagnostics may contain code.</small>
+<label>Output tokens per model call<select id="outputTokens"><option value="0">Auto · role defaults</option><option>4096</option><option>6144</option><option>8192</option><option>12288</option><option>16384</option></select></label>
+<label>Context tokens<select id="contextTokens"><option>8192</option><option selected>16384</option><option>32768</option><option>65536</option><option value="131072">131072 (128K, experimental)</option></select></label>
+<small>Manual output capped at half the context. 128K increases memory demand. Output remains capped at 16384.</small>
+<label><input id="adaptive" type="checkbox" checked> Adaptive budgets</label>
+<small>Short tool calls, focused stages and one bounded output retry. Output is a ceiling.</small>
+<label><input type="checkbox" id="autoSplit" checked> Split oversized stages</label>
+<label><input type="checkbox" id="evidenceReview" checked> Verify review citations and QA coverage</label>
+<small>Up to two split requests per build. Explicit cards and ordered lists stay intact.</small>
+<label><input type="checkbox" id="specialize" checked> Track role performance and developer specialties</label>
+<small>Developer scores use archived workspace attempts. Role summaries use up to 50 prior runs. Automatic ranking selects the developer.</small>
+<label><input id="smartRoute" type="checkbox" checked> Rank developers automatically</label>
+<label><input id="explore" type="checkbox" checked> Explore alternative developers</label>
+<small>First assignment only · 80% ranked, 15% least tried, 5% random. Explicit handoffs keep priority.</small>
+<small>Uses up to 50 recent runs. Reduced first-pass thinking except in Quality. Explicit handoffs to unused developers take priority.</small>
+<label>Developer tool rounds per attempt (0-5)<input type="number" id="toolRounds" min="0" max="5" value="0"></label>
+<small>Extra model calls for search, symbol lookup, file reads and saved Chromium tests. Zero disables tools.</small>
+<label><input type="checkbox" id="selfReview"> Developer self-review before handoff</label>
+<label>Ollama timeout per request (seconds)<input id="modelTimeout" type="number" min="30" max="3600" value="600"></label></details>
 <small>Each step gets one attempt. Repairs are shared across steps. Time is checked between stages.</small>
 <label><input style="width:auto" id="verbose" type="checkbox"> Include patch excerpts in logs</label><small>Logs are shared on the LAN. Do not include secrets.</small>
 <label for="teamRules">Shared instructions · all agents</label>
@@ -57,27 +131,233 @@ button.removeProject{color:#ffac98;background:#271c1c;border-color:#764239;margi
 <div id="webOptions">
 <label><input id="lockHtml" type="checkbox" checked style="width:auto"> Lock index.html</label>
 <small id="lockHelp">After initial creation, edit only app.js and style.css. Keep game text and graphics on canvas. Preserve existing features.</small>
-<label><input style="width:auto" id="game" type="checkbox"> Canvas game · Space + arrows</label>
-<label><input style="width:auto" id="lives" type="checkbox"> Orbit QA · 3 collisions + restart</label>
-<small>Requires ship, asteroids, lives, score, running and gameOver globals. Enables canvas checks.</small>
+<label><input style="width:auto" id="automaticQA" type="checkbox" checked> Automatic QA</label>
+<small>Run browser scenarios on the final step. Failed checks can save screenshots in the build log. Web workspaces save tests.json and TESTS.md. Disable for non-web workspaces.</small>
+<label><input style="width:auto" id="visualQA" type="checkbox" checked> Visual QA · web workspaces</label>
+<small>Automatic QA can send up to six browser frames to a selected vision model for manual checks. Frames are saved with the run.</small>
 </div><label><input style="width:auto" id="audit" type="checkbox"> Review only · keep source unchanged</label>
 <details><summary>Import files</summary><small>Web: index.html, style.css and app.js. Python: main.py and test_main.py. Build imports selected files before editing. Import version only saves them as a base.</small><input type="file" id="importFiles" multiple><button type="button" id="importBtn">Import version</button></details>
 <p id="parent"></p><div class="row"><button id="submit" class="primary">Build project ↗</button><button type="button" id="reset">Clear</button></div>
 <small>Python runs unittest offline in Pyodide. Standard library only. Progress is saved on the farm. You can close this tab.</small></form>
 <article><h2>Projects &amp; versions</h2><small id="removeNotice" role="status"></small><div id="jobs"></div><div id="removeAll"></div></article></div>
-<article id="out"><h2>Build preview</h2><p>Choose Example or describe a project. The worker plans it, writes source files and runs checks in Chromium.</p></article></main>
+<article id="out"><h2>Build preview</h2><p>Choose Example or describe a project. The worker plans it, writes source files and runs checks in Chromium.</p></article>
+<aside id="buildSide" aria-label="Selected build">
+<div class="sideHead"><h2 id="sideTitle">Build details</h2><small id="sideRef"></small></div>
+<details id="follow" hidden><summary>Follow-up queue · <span id="followCount"></span></summary>
+<div><div id="followStatus"></div><small id="followHelp"></small>
+<label for="followText">Next brief</label><textarea id="followText" maxlength="2500" placeholder="Describe the next change"></textarea>
+<label for="followPriority">Priority</label><select id="followPriority"><option value="high">High</option><option value="normal" selected>Normal</option><option value="low">Low</option></select>
+<div class="row" style="margin-top:10px"><button class="primary" id="followAdd" disabled>Add to queue</button><button id="followCancel" hidden>Cancel edit</button><button id="followPause" disabled>Pause queue</button></div>
+<small role="status" id="followMessage"></small><div id="followRows"></div></div></details>
+<p id="sideEmpty">Select a build to see its team and settings.</p>
+<div id="sideData" hidden>
+<details open id="sideModels"><summary>Model activity <span id="sideCount"></span></summary><div id="modelRows"></div></details>
+<details open><summary>Build settings</summary><div id="sideSettings"></div></details>
+<details><summary>Brief &amp; instructions</summary><p id="sidePrompt"></p><p id="sideRules"></p></details>
+</div></aside></main>
 <script>
 const $=id=>document.getElementById(id);
 let operation='auto',key='',parentId='',last='',busy=false;
 function add(el,tag,text,cls=''){let x=document.createElement(tag);x.textContent=text;x.className=cls;el.append(x);return x}
 async function request(path,data){const r=await fetch(path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});const v=await r.json();if(!r.ok)throw Error(typeof v.detail==='string'?v.detail:JSON.stringify(v.detail));return v}
 function error(e){$('error').textContent=e.message}
-function kindChanged(){const py=$('kind').value==='python';$('webOptions').hidden=py;if(py){$('lives').checked=false;$('game').checked=false}}
+let draftCards=[];
+function drawCards(){
+ const box=$('draftCards');box.replaceChildren();
+ $('newCard').disabled=draftCards.length>=12;
+ draftCards.forEach((card,i)=>{
+  const row=add(box,'div','','card14'),bar=add(row,'div','','row');
+  add(bar,'b','#'+(i+1));
+  function button(label,disabled,fn){
+   const b=add(bar,'button',label);b.type='button';b.disabled=disabled;b.onclick=()=>{fn();drawCards()}
+  }
+  button('↑',i===0,()=>draftCards.splice(i-1,0,...draftCards.splice(i,1)));
+  button('↓',i===draftCards.length-1,()=>draftCards.splice(i+1,0,...draftCards.splice(i,1)));
+  button('Remove',false,()=>draftCards.splice(i,1));
+  const select=add(row,'select','');select.setAttribute('aria-label','Stage type');
+  for(const k of ['IMPLEMENT','FIX','TEST','REVIEW','DIAGNOSE'])select.add(new Option(k,k));
+  select.value=card.kind;select.onchange=()=>card.kind=select.value;
+  for(const [field,title] of [['task','Task'],['check','Acceptance criterion']]){
+   const label=add(row,'label',title),input=add(label,'input','');
+   input.value=card[field];input.maxLength=400;input.required=true;
+   input.oninput=()=>card[field]=input.value
+  }
+ })
+}
+$('newCard').onclick=()=>{if(draftCards.length<12)draftCards.push({kind:'IMPLEMENT',task:'',check:''});drawCards()};
+function draftKey(){return 'agent-farm:board:'+ $('workspace').value}
+$('saveBoard').onclick=()=>{
+ try{localStorage.setItem(draftKey(),JSON.stringify({cards:draftCards,brief:$('prompt').value}));$('boardMsg').textContent='Saved locally'}
+ catch(e){error(e)}
+};
+$('forgetBoard').onclick=()=>{localStorage.removeItem(draftKey());$('boardMsg').textContent='Local draft deleted'};
+$('loadBoard').onclick=()=>{
+ try{
+  const data=JSON.parse(localStorage.getItem(draftKey()));
+  if(!data||!Array.isArray(data.cards)||data.cards.length>12)throw Error('No saved draft for this workspace');
+  if((draftCards.length||$('prompt').value)&&!confirm('Replace the current brief and cards?'))return;
+  draftCards=data.cards;$('prompt').value=data.brief;drawCards()
+ }catch(e){error(e)}
+};
+function runBoard(o,r,t){
+ if(!r.workspace)return;
+ const items=r.tickets||[];
+ if(items.length){
+  const grid=add(o,'div','','grid14');
+  for(const [key,title] of [['pending','To do'],['active',['paused','failed'].includes(t.status)?'Stopped':'In progress'],['done','Done']]){
+   const col=add(grid,'div','','lane14'),list=items.map((x,i)=>[x,i]).filter(([x])=>(x.status||'pending')===key);
+   add(col,'b',title+' · '+list.length,key==='done'?'done':key==='active'?'queued':'');
+   for(const [x,i] of list){
+    const card=add(col,'details','','card14');
+    add(card,'summary','#'+(i+1)+' '+x.task);
+    add(card,'small',x.owner+' · '+(x.total_tries??x.tries??0)+' attempts');
+    add(card,'p',x.check);
+    if(x.commit)add(card,'small','work · '+x.commit.slice(0,10));
+    for(const f of x.paths||[])add(card,'small',f)
+    if(x.memory_file)add(card,"small","Memory · "+x.memory_file)
+   }
+  }
+ }
+ if(r.experiments?.length){
+  const area=add(o,'details','','queue');add(area,'summary','A/B experiments · '+r.experiments.length);
+  for(const trial of r.experiments){
+   add(area,'b','#'+trial.step+' · '+trial.task+(trial.parallel?' · parallel':' · sequential'));
+   for(const v of trial.variants){
+    const row=add(area,'details','');
+    add(row,'summary',v.slot+' · '+v.model+' · '+v.status+(v.seconds!=null?' · '+v.seconds.toFixed(1)+' s':''));
+    if(v.paths)add(row,'p',v.paths.join(', ')+' · '+v.changes+' diff characters');
+    if(v.browser)add(row,'small','Browser · '+v.passed+' passed · '+v.failed+' failed · '+v.unknown+' unverified');
+    if(v.error)add(row,'p',v.error,'failed');
+    if(v.diff)add(row,'pre',v.diff)
+   }
+   add(area,'p',(trial.winner?'Selected '+trial.winner+' · ':'')+trial.reason);
+   if(trial.judge)add(area,'small','Compared by '+trial.judge);
+   if(trial.accepted_commit)add(area,'small','Accepted on work · '+trial.accepted_commit.slice(0,10))
+  }
+ }
+ if(r.splits?.length){
+  const box=add(o,'details','','queue');add(box,'summary','Split stages · '+r.splits.length);
+  for(const x of r.splits){add(box,'b',x.original);add(box,'small',x.reason);x.parts.forEach((v,i)=>add(box,'p',(i+1)+'. '+v))}
+ }
+ if(r.specialize){
+  const box=add(o,'details','','queue');add(box,'summary','Model profiles · '+(r.specialty||'Team'));
+  add(box,'small','Developer scores use archived outcomes and current attempts. Role summaries include up to 50 prior runs. Role rankings measure schema compliance and speed only. They do not measure correctness.');
+  const rows=[...(r.prior_roles||[]),...(r.role_samples||[])];
+  const models=new Set([...rows.map(x=>x.model),...(r.dev_board||[]).map(x=>x.model)]);
+  const leaders=add(box,'details','');add(leaders,'summary','Response reliability by role');
+  for(const role of new Set(rows.map(x=>x.role))){
+   const entries=[];
+   for(const model of models){
+    const group=rows.filter(x=>x.role===role&&x.model===model);
+    if(!group.length)continue;
+    const total=k=>group.reduce((sum,x)=>sum+x[k],0);
+    const calls=total('calls'),valid=total('valid'),seconds=total('ms')/1000/calls;
+    entries.push({model,valid,calls,seconds,score:(valid+1)/(calls+2)})
+   }
+   add(leaders,'b',role);
+   for(const x of entries.sort((a,b)=>b.score-a.score||a.seconds-b.seconds))
+    add(leaders,'small',x.model+' · '+x.valid+'/'+x.calls+' valid · '+x.seconds.toFixed(1)+' s avg')
+  }
+  for(const model of models){
+   const card=add(box,'details','');add(card,'summary',model);
+   for(const [skill,list] of Object.entries(r.skill_tables||{})){
+    const x=list.find(x=>x.model===model);
+    if(x)add(card,'p',skill+' · '+(x.tries?x.score+' pts · '+x.wins+'/'+x.tries+' accepted':'no attempts'))
+   }
+   const totals=new Map();
+   for(const row of rows.filter(x=>x.model===model)){
+    const t=totals.get(row.role)||{valid:0,calls:0,ms:0,tokens:0};
+    for(const k of Object.keys(t))t[k]+=row[k];totals.set(row.role,t)
+   }
+   for(const [role,t] of totals)add(card,'small',role+' · '+t.valid+'/'+t.calls+' valid · '+(t.ms/t.calls/1000).toFixed(1)+' s avg · '+t.tokens+' out')
+  }
+ }
+ for(const [m,n] of Object.entries(r.empty_writes||{}))if(n>=2)add(o,'p',m+' · Suspended this run · '+n+' empty responses').style.color='#ff9a94';
+ if(r.dev_board?.length){
+  const box=add(o,'details','','queue');
+  add(box,'summary','Developer ranking · '+(r.dev_board.find(x=>!(r.empty_writes?.[x.model]>=2))?.model||'All suspended'));
+  add(box,'small','Accepted / scored attempts · average time to prepare accepted edits. New models start at 40 points.');
+  for(const x of r.dev_board){
+   if(r.empty_writes?.[x.model]>=2)continue;
+   add(box,'b',x.model+' · '+x.score+' pts');
+   add(box,'small',x.wins+'/'+x.tries+(x.seconds!=null?' · '+x.seconds+' s':x.speed?' · historical '+x.speed+' tok/s':''));
+  }
+ }
+ if(!r.model_usage?.length)return;
+ const panel=add(o,'details','','queue');add(panel,'summary','Ollama · usage by model');
+ add(panel,'small','Reported tokens and elapsed request time. Includes retries. Missing token counts are excluded.');
+ const ns=v=>(v/1e9).toFixed(2)+' s';
+ const samples=r.model_usage.filter(x=>x.load_duration_samples);
+ if(samples.length)add(panel,'p','Total reported load time · '+ns(samples.reduce((n,x)=>n+x.load_duration,0)));
+ if(r.prefer_loaded)add(panel,'small','Loaded developer picks · '+(r.warm_picks||0)+' · ranking overrides · '+(r.warm_overrides||0));
+ for(const m of r.model_usage){
+
+  add(panel,'b',m.model);
+  add(panel,'small',m.requests+' requests · '+(m.ms/1000).toFixed(1)+' s · '+m.errors+' errors · '+m.limits+' output limits');
+  if(m.load_duration_samples)add(panel,'small','Load '+ns(m.load_duration)+' ('+m.load_duration_samples+'/'+m.requests+') · prompt '+(m.prompt_eval_duration_samples?ns(m.prompt_eval_duration):'n/a')+' · generation '+(m.eval_duration_samples?ns(m.eval_duration):'n/a'));
+  add(panel,'p',m.input+' in / '+m.output+' out · '+(m.eval_ns?(m.measured*1e9/m.eval_ns).toFixed(1)+' tok/s':'speed unavailable'));
+  if(m.limits)add(panel,'small','Review output limit and thinking settings.','queued')
+ }
+}
+
+function experimentView(){
+ $('parallelEdits').disabled=$('experiment').value==='off'
+}
+$('experiment').onchange=experimentView;
+function profileView(){
+ const mode=$('profile').value;
+ $('profileInfo').textContent={
+ fast:'Overrides below settings. At most one tool round, no self-review or delegation. Loaded model within 8 points.',
+ balanced:'Uses configured checks and tools. Loaded model within 4 points.',
+ quality:'Forces self-review and uses configured developer thinking from the start. Loaded model wins ties only.'
+ }[mode];
+ $('explore').disabled=!$('smartRoute').checked;
+ $('preferLoaded').disabled=!$('smartRoute').checked;
+}
+$('profile').onchange=profileView;
+$('smartRoute').addEventListener('change',profileView);
+profileView();
+function wsView(){
+ const active=!!$('workspace').value;
+ $('specialists').hidden=!active;
+ $('draftBoard').hidden=!active;
+ if($('draftBoard').dataset.ws!==$('workspace').value){
+  draftCards=[];drawCards();$('boardMsg').textContent='';$('draftBoard').dataset.ws=$('workspace').value
+ }
+ $('wsHint').hidden=!active;
+ $('recoverySettings').hidden=!active;
+ $('kind').hidden=active;document.querySelector('label[for="kind"]').hidden=active;
+ $('webOptions').hidden=active?false:$('kind').value==='python';
+ lockView();
+ $('importFiles').closest('details').hidden=active;
+ $('audit').parentNode.hidden=active;
+ $('multi').parentNode.hidden=active;
+ $('skipBlocked').parentNode.hidden=active;
+ document.querySelector('label[for="restarts"]').textContent=active?'Automatic restarts (0-10)':'Automatic restarts (0-10, shared with final review)';
+ $('submit').textContent=active?'Build on work':'Build project ↗';
+ if(active){
+  $('kind').value='web';
+  $('name').value=$('workspace').selectedOptions[0].dataset.name.slice(0,80);
+  $('importFiles').value='';$('audit').checked=false;
+  $('multi').checked=false;$('multi').onchange();
+  parentId='';operation='auto';$('parent').textContent='';teamView();
+ }
+ recoveryView();
+}
+$('workspace').onchange=wsView;
+async function loadWorkspaces(){
+ const rows=await request('/workspaces');
+ for(const w of rows){
+  const option=new Option(w.name+' · '+w.id.slice(0,8),w.id);
+  option.dataset.name=w.name;$('workspace').add(option)
+ }
+}
+function kindChanged(){if($('workspace').value)return;const py=$('kind').value==='python';$('webOptions').hidden=py}
 $('kind').onchange=()=>{clearForm();kindChanged()};
 $('importFiles').onchange=()=>{$('submit').textContent=$('importFiles').files.length?'Import and build':'Build project'};
-function clearForm(){operation='auto';$('lockHtml').checked=true;$('teamRules').value='';lockView();$('importFiles').value='';$('lives').checked=false;$('audit').checked=false;$('game').checked=false;$('submit').textContent='Build project ↗';parentId='';$('parent').textContent='';$('name').value='';$('prompt').value='';$('title').textContent='New project';teamView()}
+function clearForm(){$('visualQA').checked=true;$('automaticQA').checked=true;$('workspace').value='';wsView();operation='auto';$('lockHtml').checked=true;$('teamRules').value='';lockView();$('importFiles').value='';$('audit').checked=false;$('submit').textContent='Build project ↗';parentId='';$('parent').textContent='';$('name').value='';$('prompt').value='';$('title').textContent='New project';teamView()}
 $('reset').onclick=clearForm;
-$('example').onclick=()=>{clearForm();if($('kind').value==='python'){$('name').value='CSV report';$('prompt').value='Write a Python CLI that reads a UTF-8 CSV with category and amount columns, totals each category using Decimal and prints sorted JSON with two decimal places. Reject malformed amounts. Add unittest cases for empty input, duplicates, refunds and invalid values.';return}$('game').checked=true;$('name').value='Orbit runner';$('prompt').value='Build a playable neon arcade game. Move a small spaceship with arrow keys to dodge falling asteroids. Draw all graphics on canvas. Show a score, start instructions, collision detection, game over and restart with Space. Fit a 960x600 viewport. Use Polish UI labels.'};
+$('example').onclick=()=>{clearForm();if($('kind').value==='python'){$('name').value='CSV report';$('prompt').value='Write a Python CLI that reads a UTF-8 CSV with category and amount columns, totals each category using Decimal and prints sorted JSON with two decimal places. Reject malformed amounts. Add unittest cases for empty input, duplicates, refunds and invalid values.';return}$('name').value='Orbit runner';$('prompt').value='Build a playable neon arcade game. Move a small spaceship with arrow keys to dodge falling asteroids. Draw all graphics on canvas. Show a score, start instructions, collision detection, game over and restart with Space. Fit a 960x600 viewport. Use Polish UI labels.'};
 const votes=()=>[...$('votes').querySelectorAll('input')];
 $('allVotes').onclick=()=>votes().forEach(x=>x.checked=true);
 $('noVotes').onclick=()=>votes().forEach(x=>x.checked=false);
@@ -87,6 +367,10 @@ function recoveryView(){
  $('restarts').disabled=off;
  if(off)$('restarts').value=0;
  const n=Number($('restarts').value);
+ if($('workspace').value){
+  $('retryHelp').textContent=off?'Select a final reviewer to enable restarts.':n?'Resume unfinished steps only. Each restart renews the time and repair budgets. Accepted commits stay on work.':'Off · pause after repair budget or inconclusive review';
+  return
+ }
  $('retryHelp').textContent=off?'Off · no automatic restarts':n?'Up to '+(1+n)+' builds with separate time and repair limits. Models may change.':'Analysis only · no restart'
 }
 $('diagnostician').onchange=recoveryView;
@@ -100,11 +384,15 @@ function teamView(){
 $('manager').onchange=teamView;
 $('audit').onchange=teamView;
 function lockView(){
+ if($('workspace').value){
+  $('lockHelp').textContent=$('lockHtml').checked?'All index.html files, including nested ones, are locked.':'Editing and creating index.html is allowed.';
+  return
+ }
  $('lockHelp').textContent=$('lockHtml').checked?'After initial creation, edit only app.js and style.css. Keep game text and graphics on canvas. Preserve existing features.':'HTML body and title edits allowed. Document wrapper and scripts remain protected.';
 }
 $('lockHtml').onchange=lockView;
 let restorePending=null,modelsReady=false;
-const roleDefaults={manager:'on',model:'off',alternate:'off',third:'off',reviewer:'on',diagnostician:'on'};
+const roleDefaults={architect:'low',qa_model:'low',manager:'on',model:'off',alternate:'off',third:'off',reviewer:'on',diagnostician:'on'};
 const modeCache=new Map(),modeWanted={...roleDefaults},modeRevision={};
 function pairThinking(id){
  const actor=$(id),label=document.querySelector('label[for="'+id+'"]');
@@ -151,10 +439,31 @@ function restoreThinking(r){
 }
 function restore(r){
  restorePending=r;
+ $('autonomy').checked=r.autonomy!==false;
+ $('delegation').checked=r.delegation!==false;
+ $('outputTokens').value=r.output_tokens||0;
+ $('contextTokens').value=r.context_tokens||16384;
+ $('adaptive').checked=!!r.adaptive;
+ $('experiment').value=r.experiment||'off';
+ $('parallelEdits').checked=!!r.parallel_edits;
+ experimentView();
+ $('evidenceReview').checked=r.evidence_review!==false;
+ $('autoSplit').checked=r.auto_split!==false;
+ $('specialize').checked=r.specialize!==false;
+ $('smartRoute').checked=!!r.smart_route;
+ $('explore').checked=r.explore!==false;
+ $('profile').value=r.profile||'balanced';
+ $('preferLoaded').checked=r.prefer_loaded!==false;
+ profileView();
+ $('toolRounds').value=r.tool_rounds||0;
+ $('selfReview').checked=!!r.self_review;
+ $('modelTimeout').value=r.model_timeout||600;
+ $('visualQA').checked=r.visual_qa!==false;
+ $('automaticQA').checked=r.automatic_qa!==false;
  $('lockHtml').checked=r.lock_html!==false;
  $('teamRules').value=r.team_rules||'';
  lockView();
- for(const id of ['model','manager','alternate','third','reviewer','diagnostician']){
+ for(const id of ['model','manager','alternate','third','reviewer','diagnostician','architect','qa_model']){
    if([...$(id).options].some(opt=>opt.value===(r[id]||'')))$(id).value=r[id]||'';
  }
  for(const id of ['minutes','repairs'])if(r[id]!=null)$(id).value=r[id];
@@ -167,7 +476,7 @@ function restore(r){
 }
 function readBrief(){
  const panel=!$('team').hidden&&$('multi').checked?votes().filter(x=>x.checked&&x.value!==$('reviewer').value).map(x=>x.value):[];
- let b={thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,lives:$('lives').checked,game:$('game').checked||$('lives').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;return b
+ let b={delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;return b
 }
 async function importBase(){
  const b=readBrief(),u=Object.fromEntries([...$('importFiles').files].map(f=>[f.name,f]));
@@ -208,9 +517,162 @@ function tickActivity(){
  if(badge&&clockBase)badge.textContent=performance.now()-clockMark>12000?'Last known activity · connection delayed':'● Live'
 }
 setInterval(tickActivity,1000);
+function modelSummary(t,r){
+ const side=$('buildSide'),config={...r,...t.selected_team};
+ const changed=side.dataset.key!==t.id;
+ side.dataset.key=t.id;
+ $('sideTitle').textContent=config.name||'Build';
+ $('sideRef').textContent=t.id.slice(0,8)+' · '+t.status;
+ $('sideEmpty').hidden=true;
+ $('sideData').hidden=false;
+ const team=new Map(),last=new Map();
+ function role(model,title,slot){
+  if(!model)return;
+  if(!team.has(model))team.set(model,[]);
+  const mode=config.thinking?.[slot];
+  team.get(model).push(title+(mode?' · '+mode.toUpperCase():''));
+ }
+ role(config.manager,'Sztygar','manager');
+ if(!config.audit){
+  role(config.model,'Developer 1','model');role(config.alternate,'Developer 2','alternate');role(config.third,'Developer 3','third')
+ }
+ role(config.architect,'Architect','architect');role(config.qa_model,'QA engineer','qa_model');
+ role(config.reviewer,'Reviewer','reviewer');role(config.diagnostician,'Final review','diagnostician');
+ for(const model of config.panel||[])role(model,'Panel','reviewer');
+ for(const e of r.events||[]){
+  if(e.event==='attempt')last.set(e.model,'Attempt '+e.attempt+' · step '+e.step);
+  if(e.event==='review')last.set(e.model,'Reviewed changes · '+(e.defects||[]).length+' blockers');
+  if(e.event==='manager_decision')last.set(config.manager,'Assessed stage · '+e.action);
+  if(e.event==='assignments')last.set(config.manager,'Assigned tasks')
+ }
+ const a=r.activity;
+ if(a?.actor&&team.has(a.actor))last.set(a.actor,a.label);
+ for(const [model,action] of Object.entries(r.model_last||{}))last.set(model,action);
+ const box=$('modelRows');
+ box.replaceChildren();
+ $('sideCount').textContent=team.size;
+ if(!team.size)add(box,'p','No models recorded');
+ for(const [model,roles] of team){
+  const row=add(box,'div','','agentRow');
+  const live=t.status==='running'&&a?.actor===model&&t.error!=='Force stop requested';
+  if(live)row.classList.add('isLive');
+  add(row,'b',model);
+  add(row,'small',roles.join(' / '));
+  add(row,'div',live?'● '+a.label:last.get(model)||(t.status==='queued'?'Waiting':'No recorded activity'),'actionLine')
+ }
+ const opts=$('sideSettings');opts.replaceChildren();
+ function field(name,value){
+  if(value==null||value==='')return;
+  const row=add(opts,'div','','setting');
+  add(row,'span',name);add(row,'b',typeof value==='boolean'?(value?'On':'Off'):String(value))
+ }
+ const ws=config.workspace;
+ const label=ws&&[...$('workspace').options].find(x=>x.value===ws)?.dataset.name;
+ field('Source',ws?'Workspace · '+(label||ws.slice(0,8)):'Standard project');
+ if(ws)field('Branch','work');
+ field('Mode',config.audit?'Review only':({auto:'Build',resume:'Continue',revise:'Revise',replan:'Reset plan'}[config.operation]||'Build'));
+ if(!ws)field('Project type',config.kind==='python'?'Python CLI':'Web');
+ if(ws){field('Visual QA',!!config.visual_qa);field('Diagnostics',config.autonomy);field('Delegation',config.delegation);field('Context',config.context_tokens||16384);field('Output',config.output_tokens?Math.min(config.output_tokens,config.context_tokens/2):'Auto');field('Model timeout',(config.model_timeout||600)+' s')}
+ if(config.minutes!=null)field('Time budget',config.minutes+' min');
+ field('Repair limit',config.repairs);
+ if(ws){field('A/B',config.experiment||'off');field('Parallel edits',!!config.parallel_edits);field('Evidence review',!!config.evidence_review);field('Split large tasks',!!config.auto_split);field('Specialties',!!config.specialize);field('Profile',config.profile||'balanced');field('Prefer loaded',!!config.prefer_loaded);field('Adaptive budgets',!!config.adaptive);field('Smart routing',!!config.smart_route);field('Exploration',!!config.explore);field('Tool rounds',config.tool_rounds||0);field('Self-review',!!config.self_review)}
+ if(ws)field('Restarts used',(r.restart_history?.length||0)+' / '+(config.restarts||0));
+ if(!ws){field('Auto restarts',config.restarts);if(config.manager)field('Skip blocked',config.skip_blocked)}
+ if(ws||config.kind!=='python'){
+  field('Lock index.html',config.lock_html);field('Automatic QA',!!config.automatic_qa);
+ }
+ field('Verbose log',config.verbose);
+ if(!ws)field('Panel review',!!config.panel?.length);
+ $('sidePrompt').textContent=config.prompt||'No brief recorded';
+ $('sideRules').textContent=config.team_rules?'Shared instructions\n'+config.team_rules:'';
+ $('sideRules').hidden=!config.team_rules;
+ if(changed)side.scrollTop=0
+}
+let followSpace='',followSource='',followData=null,followEdit='',followVersion=0,followSeq=0,followSaving=false;
+function resetFollow(){
+ followEdit='';$('followText').value='';$('followPriority').value='normal';$('followCancel').hidden=true;
+ $('followAdd').textContent='Add to queue'
+}
+function followSelect(t,r){
+ const space=r.workspace||t.selected_team?.workspace||'';
+ $('follow').hidden=!space;
+ if(followSource===t.id&&space===followSpace)return;
+ if(space!==followSpace){$('followStatus').replaceChildren();resetFollow();$('followRows').replaceChildren();$('followCount').textContent='';$('followStatus').textContent=''}
+ followSpace=space;followSource=t.id;followData=null;followSeq++;
+ $('followMessage').textContent='';$('followAdd').disabled=$('followPause').disabled=true;
+ $('followHelp').textContent='New tasks copy team, limits and shared rules from '+t.id.slice(0,8)+'. Each starts a new build on work with its own brief. Backlog cards are not copied.';
+ if(space)followLoad()
+}
+function followDraw(q){
+ followData=q;$('followCount').textContent=q.items.length+' waiting';
+ const status=$('followStatus');status.replaceChildren();
+ add(status,'p',q.paused?(q.reason||'Queue paused')+' Resume starts the next waiting task after any active build. It does not retry failed work.':q.active?'Starts after a successful build.':'Idle. New tasks start immediately.');
+ const target=q.active||q.latest;
+ if(target&&target!==key)add(status,'button',(q.active?'Open active ':'Open latest ')+target.slice(0,8)).onclick=()=>{key=target;last='';refresh()};
+ $('followPause').textContent=q.paused?'Resume queue':'Pause queue';
+ $('followPause').disabled=$('followAdd').disabled=false;
+ const list=$('followRows');list.replaceChildren();
+ q.items.forEach((v,i)=>{
+  const box=add(list,'div',null,'followItem');
+  add(box,'b',(i+1)+' · '+v.priority+' · '+v.model);
+  add(box,'p',v.prompt).style.whiteSpace='pre-wrap';
+  const actions=add(box,'div',null,'row');
+  function button(label,fn,disabled=false){const btn=add(actions,'button',label);btn.onclick=fn;btn.disabled=disabled}
+  button('↑',()=>followSend('up',v.id),q.items[i-1]?.priority!==v.priority);
+  button('↓',()=>followSend('down',v.id),q.items[i+1]?.priority!==v.priority);
+  button('Edit',()=>{
+   if($('followText').value&&!confirm('Replace the current draft?'))return;
+   followEdit=v.id;followVersion=q.version;$('followText').value=v.prompt;$('followPriority').value=v.priority;
+   $('followAdd').textContent='Save changes';$('followCancel').hidden=false;$('followText').focus()
+  });
+  button('Remove',()=>{if(confirm('Remove this waiting task?'))followSend('remove',v.id)})
+ })
+}
+async function followLoad(){
+ if(!followSpace||followSaving)return;
+ const seq=++followSeq;
+ try{const q=await request('/workspaces/'+followSpace+'/queue');
+ if(seq===followSeq&&JSON.stringify(q)!==JSON.stringify(followData))followDraw(q)
+ }catch(e){if(seq===followSeq)$('followMessage').textContent=e.message}
+}
+async function followSend(action,item=''){
+ if(!followData||followSaving||key!==followSource)return;
+ const space=followSpace,source=followSource;
+ const payload={action,item,source,version:action==='edit'?followVersion:followData.version};
+ if(action==='add'||action==='edit'){
+  payload.prompt=$('followText').value.trim();payload.priority=$('followPriority').value;
+  if(payload.prompt.length<3){$('followMessage').textContent='Enter a longer brief.';return}
+ }
+ followSaving=true;followSeq++;$('followAdd').disabled=true;$('followMessage').textContent='Saving...';
+ try{
+  const q=await request('/workspaces/'+space+'/queue',payload);
+  if(source!==followSource)return;
+  if(action==='add'||action==='edit'||(action==='remove'&&item===followEdit))resetFollow();
+  followDraw(q);$('followMessage').textContent='Saved.'
+ }catch(e){if(source===followSource)$('followMessage').textContent=e.message+(followEdit?' Reopen Edit to update the current version.':'')}
+ finally{followSaving=false;$('followAdd').disabled=!followData;followLoad()}
+}
+$('followAdd').onclick=()=>followSend(followEdit?'edit':'add',followEdit);
+$('followCancel').onclick=resetFollow;
+$('followPause').onclick=()=>followSend(followData.paused?'resume':'pause');
+setInterval(()=>{if($('follow').open&&!document.hidden)followLoad()},5000);
+
 function renderBuild(t){
 const r=t.result||{},o=$('out');o.replaceChildren();
 const h=add(o,'div','','row');add(h,'h2',r.name||'Build');add(h,'b',t.status==='done'?(r.passed?'Checks passed':r.issues?.length?'Issues found':'Saved'):t.status,t.status==='done'&&!r.passed?'queued':t.status);
+if(['running','queued'].includes(t.status)){
+ const stop=add(h,'button',t.error==='Force stop requested'?'Stopping...':'Force stop','failed');
+ stop.style.borderColor='#e77960';
+ stop.disabled=t.error==='Force stop requested';
+ stop.onclick=async()=>{
+  if(!confirm('Stop this build now? Unfinished edits will be discarded. Saved stages will remain.'))return;
+  stop.disabled=true;stop.textContent='Stopping...';
+  try{await request('/projects/'+t.id+'/force-stop',{})}
+  catch(e){stop.disabled=false;stop.textContent='Force stop';error(e)}
+  refresh()
+ }
+}
+followSelect(t,r);modelSummary(t,r);runBoard(o,r,t);
 const allReviews=r.reviews||[],counts=add(o,'div','','counts');
 function counter(title,list){
  const box=add(counts,'span',title),bad=list.filter(x=>x.defects?.some(y=>y.trim())).length;
@@ -219,6 +681,15 @@ function counter(title,list){
 }
 if(r.review_step)counter('Step '+r.review_step,allReviews.filter(x=>x.step===r.review_step));
 counter('Build reviews',allReviews);
+if(r.restart_history?.length){
+ const box=add(o,'details','');add(box,'summary','Automatic restarts · '+r.restart_history.length+' / '+r.restarts);
+ for(const item of r.restart_history){
+  add(box,'b','Step '+item.step+' · '+(item.actor||'Replanning'));
+  add(box,'p',item.reason);
+  if(item.diagnosis)add(box,'p',item.diagnosis.cause);
+  if(item.strategy)add(box,'p',item.strategy)
+ }
+}
 if(r.retry_of)add(o,'small','Automatic restart · '+r.restarts+' remaining');
 add(o,'small','Build ID · '+t.id);
 if(r.retry_of)add(o,'button','Previous attempt · '+r.retry_of.slice(0,8)).onclick=()=>{key=r.retry_of;last='';refresh()};
@@ -257,7 +728,7 @@ if(r.diagnosis){
 
  }
 }
-const liveAction=t.status==='running'&&!!r.activity;
+const liveAction=t.status==='running'&&t.error!=='Force stop requested'&&!!r.activity;
 if(r.activity){
  const a=r.activity,box=add(o,'section','','activity'),head=add(box,'div','','row');
  add(head,'b',a.role+' · '+a.actor+(a.thinking?' · Thinking '+a.thinking.toUpperCase():''));
@@ -323,20 +794,100 @@ if(r.manager&&!r.audit&&!r.unchanged){
  if(items.length){const meter=add(board,'progress','');meter.max=items.length;meter.value=count}
  for(const [i,x] of items.entries()){
   const line=add(board,'div','','ticket');line.dataset.state=x.status;
-  const label=x.status==='active'&&['paused','failed'].includes(t.status)?'unfinished':x.status;
-  add(line,'b',(i+1)+' · '+label+' · '+x.owner+' · '+x.tries+(x.tries===1?' attempt':' attempts'));
-  add(line,'span',x.task);add(line,'small','Check: '+x.check);
+  const label=x.status==='active'&&['paused','failed'].includes(t.status)?'unfinished':(x.status||'pending');
+  add(line,'b',(i+1)+' · '+label+' · '+x.owner+' · '+(x.tries??0)+(x.tries===1?' attempt':' attempts'));
+  add(line,'span',(x.kind?'['+x.kind+'] ':'')+x.task);add(line,'small','Check: '+x.check);
+  if(x.directive){
+   const rule=x.directive,section=add(line,'details','');section.open=x.status==='active';
+   add(section,'summary',rule.priority+' · '+rule.problem);
+   for(const [key,title] of [['required_changes','Implement'],['forbidden_approaches','Avoid'],['forbidden_literals','Remove exact code'],['acceptance_criteria','Verify']])
+    for(const text of rule[key]||[])add(section,'small',title+' · '+text);
+   if(x.verification)add(section,'p',x.verification);
+   for(const e of x.proof||[])add(section,'pre',e.file+' · '+e.quote);
+   for(const old of x.retired||[])add(section,'small','Retired · '+old.required_changes.join(' / '))
+  }
   if(x.note)add(line,'span',x.note)
  }
  if(r.memory?.length){const history=add(board,'details','');add(history,'summary','Project memory · last '+r.memory.length);
  for(const entry of r.memory)add(history,'small',entry.owner+' · '+entry.task)}
 }
+for(const v of r.inspections||[]){
+ const row=add(o,'details','');add(row,'summary',v.kind+' · '+v.decision+' · read only');add(row,'p',v.reason);
+ for(const issue of v.issues)add(row,'p',issue,'failed')
+}
+if(r.tool_history?.length||r.self_reviews?.length){
+ const tools=add(o,'details','');add(tools,'summary','Developer tools and self-review');
+ for(const x of r.tool_history||[])add(tools,'p','#'+x.step+' · '+x.model+' · '+x.tool+' '+x.query+' · '+x.summary);
+ for(const x of r.self_reviews||[])add(tools,'p','#'+x.step+' · '+x.model+' · '+x.summary+' '+x.defects.join(' | '),x.defects.length?'failed':'done')
+}
+if(r.handoffs?.length){
+ const d=add(o,'details','');add(d,'summary','Agent handoffs · '+r.handoffs.length);
+ for(const h of r.handoffs){
+ add(d,'p','Step '+h.step+' · '+h.role+' ('+h.model+') · '+h.action+' → '+h.target);
+ add(d,'small',h.reason+' '+h.findings)
+ }
+}
+if(r.incidents?.length||r.failure_trace){
+ const box=add(o,'details','');add(box,'summary','Diagnostics · '+(r.incidents||[]).length+' rejected attempts');
+ for(const h of r.incidents||[]){
+ const row=add(box,'details','');add(row,'summary','Step '+h.step+' · attempt '+h.attempt+' · '+(h.diagnosed_by||h.actor));
+ if(h.advice)for(const [k,v] of Object.entries(h.advice))add(row,'p',k+' · '+v);
+ add(row,'pre',h.error);add(row,'pre',h.diff)
+ }
+ if(r.failure_trace)add(box,'pre',r.failure_trace)
+}
+if(r.architecture){
+ const box=add(o,'details','');add(box,'summary','Architecture · '+r.architect);
+ add(box,'p',r.architecture.approach);
+ for(const [key,title] of [['dependencies','Dependencies'],['risks','Risks'],['checks','Acceptance checks']]){
+  add(box,'b',title);for(const item of r.architecture[key])add(box,'p',item)
+ }
+}
+if(r.qa_rechecks?.length){
+ const box=add(o,'details','');add(box,'summary','QA rechecks · '+r.qa_rechecks.length);
+ for(const x of r.qa_rechecks)add(box,'p',(x.confirmed?'Reproduced':'Inconsistent')+' · '+x.name+' · '+x.first+' / '+x.second)
+}
+if(r.visual_frames?.length||r.visual_results?.length){
+ const box=add(o,'details','');
+ add(box,'summary','Visual QA · '+r.visual_model+' · '+(r.visual_frames||[]).length+' frames');
+ for(const x of r.visual_results||[])add(box,'p',x.status+' · '+x.name+' · '+x.evidence+' ('+x.frames.join(', ')+')');
+ for(const f of r.visual_frames||[]){
+  add(box,'p','#'+f.number+' · '+f.ms+' ms · '+JSON.stringify(f.action));
+  const img=add(box,'img','');img.style.width='100%';img.loading='lazy';img.src='data:image/jpeg;base64,'+f.image
+ }
+}
+if(r.qa_skipped?.length){
+ const skipped=add(o,'details','');skipped.open=true;
+ add(skipped,'summary','QA · UNVERIFIED · '+r.qa_skipped.length,'queued');
+ for(const item of r.qa_skipped)add(skipped,'p',item.name+' · '+item.detail)
+}
+if(r.qa_cases?.length){
+ const q=add(o,'details','');q.open=true;
+ const n=(r.qa_results||[]).filter(x=>x.status==='PASS').length;
+ add(q,'summary','Automatic QA · '+n+'/'+r.qa_cases.length+' passed · '+(r.qa_previous||0)+' saved cases');
+ r.qa_cases.forEach((c,i)=>{
+  const row=r.qa_results?.[i],d=add(q,'details','');
+  add(d,'summary',(row?.status||'PENDING')+' · '+c.name,row&&row.status!=='PASS'?'failed':'');
+  if(row)add(d,'p',row.detail+(row.elapsed_ms!=null?' · '+row.elapsed_ms+' ms':''));
+  for(const s of row?.trace||[]){
+   const step=add(d,'div','','card14');
+   add(step,'b',s.step+'. '+s.action+' '+s.selector+' · '+s.status+' · '+s.ms+' ms',s.status==='OK'?'done':'failed');
+   if(s.observed!=null)add(step,'small','Observed · '+s.observed)
+  }
+  if(r.qa_failure_frames?.[i]){
+   const img=add(d,'img','');img.alt='Browser state at failure';img.style.width='100%';
+   img.src='data:image/jpeg;base64,'+r.qa_failure_frames[i]
+  }
+  add(d,'pre',JSON.stringify(c.steps,null,2))
+ })
+}
+if(r.workspace_final)add(o,'p','Final reviewer · '+r.diagnostician+' · '+r.workspace_final.decision+' · '+r.workspace_final.reason);
 if(r.test_output){const d=add(o,'details','');d.open=true;add(d,'summary','Python unittest');add(d,'pre',r.test_output)}
 if(r.events){const d=add(o,'details','');add(d,'summary','Execution log');add(d,'pre',r.events.map(v=>v.seconds+' s · '+v.event+' '+(v.action||'')+' '+(v.strategy||v.reason||v.model||'')).join('\n'))}
 if(r.draft&&t.status==='failed'){const d=add(o,'details','');add(d,'summary','Rejected draft · inspect only');for(const [file,code] of Object.entries(r.draft)){add(d,'b',file);add(d,'pre',code)}}
 if(r.prompt)add(o,'p',r.prompt);
 if(r.checked_candidate&&['failed','paused'].includes(t.status))add(o,'a','Download candidate ZIP (unapproved)').href='/projects/'+t.id+'/candidate.zip';
-if(r.kind==='web'&&typeof r.lock_html==='boolean')add(o,'small',r.lock_html?'HTML lock · ON':'HTML lock · OFF');
+if(!r.workspace&&r.kind==='web'&&typeof r.lock_html==='boolean')add(o,'small',r.lock_html?'HTML lock · ON':'HTML lock · OFF');
 if(r.team_rules){const d=add(o,'details','');add(d,'summary','Shared instructions');add(d,'p',r.team_rules)}
 if(r.plan){const d=add(o,'details','');add(d,'summary','Implementation plan');add(d,'p',r.plan)}
 for(const line of r.log||[])add(o,'div','› '+line);
@@ -346,18 +897,39 @@ if(r.retained)add(o,'p','Previous files retained. Download and Continue use the 
 if(r.diff){const d=add(o,'details','');add(d,'summary','View changes');add(d,'pre',r.diff)}
 if(t.error)add(o,'p',t.error,'failed');
 if(t.status==='running'&&!t.error)add(o,'button','Pause after stage').onclick=async()=>{try{await request('/projects/'+t.id+'/pause',{})}catch(e){error(e)}refresh()};
+if(r.workspace){
+ if(r.image){const box=add(o,'details','');add(box,'summary','Chromium preview');add(box,'img','').src='data:image/jpeg;base64,'+r.image}
+ const panel=add(o,'section','','queue');
+ add(panel,'b','Workspace · work');
+ for(const entry of r.commits||[]){
+  add(panel,'p',entry.id.slice(0,10)+' · '+entry.paths.join(', '));
+  add(panel,'small',entry.checks)
+ }
+ if(r.pause_reason)add(panel,'p',r.pause_reason,'failed');
+ add(panel,'a','Review in Workspaces').href='/workspace?id='+encodeURIComponent(r.workspace);
+ if(['paused','failed'].includes(t.status))add(panel,'button','Retry remaining steps').onclick=()=>{
+  clearForm();$('workspace').value=r.workspace;
+  if(!$('workspace').value)return error(Error('Workspace not available. Reload Developer.'));
+  wsView();restore(r);
+  const remaining=(r.tickets||[]).filter(x=>x.status!=='done').map(x=>x.task);
+  $('prompt').value=remaining.length>1?remaining.map((v,i)=>(i+1)+'. '+v).join('\n'):remaining[0]||r.prompt;
+  if(r.cards?.length){
+   draftCards=r.cards.filter((x,i)=>r.tickets?.[i]?.status!=='done');drawCards();$('draftBoard').open=true;$('prompt').value=r.prompt
+  }
+  $('prompt').focus()
+ };
+ return
+}
 if(r.image){add(o,'small','Chromium screenshot · 960 × 600');const im=add(o,'img','');im.alt='Project preview';im.src='data:image/jpeg;base64,'+r.image}
 if(r.after){add(o,'small','After Space and ArrowRight');add(o,'img','').src='data:image/jpeg;base64,'+r.after}
-if(['failed','paused'].includes(t.status)&&r.prompt&&!r.files)add(o,'button','Retry brief').onclick=()=>{clearForm();$('kind').value=r.kind||'web';kindChanged();$('game').checked=!!r.game;$('lives').checked=!!r.lives;$('prompt').value=r.prompt;$('name').value=r.name;parentId=r.parent||'';if(parentId)operation='revise';if(parentId)$('parent').textContent='Based on '+parentId.slice(0,8);if([...$('model').options].some(opt=>opt.value===r.model))$('model').value=r.model;restore(r);$('prompt').focus()};
+if(['failed','paused'].includes(t.status)&&r.prompt&&!r.files)add(o,'button','Retry brief').onclick=()=>{clearForm();$('kind').value=r.kind||'web';kindChanged();$('prompt').value=r.prompt;$('name').value=r.name;parentId=r.parent||'';if(parentId)operation='revise';if(parentId)$('parent').textContent='Based on '+parentId.slice(0,8);if([...$('model').options].some(opt=>opt.value===r.model))$('model').value=r.model;restore(r);$('prompt').focus()};
 if(!r.files||['running','queued'].includes(t.status))return;
-if(r.kind!=='python')add(o,'small','Smoke test checks startup, page errors and key presses. Verify gameplay and inspect the code before running it locally.');
-const bar=add(o,'div','','row');add(bar,'a','Download ZIP','primary').href='/projects/'+t.id+'/zip';
+if(r.kind!=='python')add(o,'small','Only executed browser checks are verified. Verify gameplay and inspect the code before running it locally.');
+const bar=add(o,'div','','row');add(bar,'a','Copy to workspace').href='/workspace?source='+encodeURIComponent(t.id);add(bar,'a','Download ZIP','primary').href='/projects/'+t.id+'/zip';
 function prepare(mode){
  operation=mode==='Continue'?'resume':mode==='Reset plan'?'replan':'revise';
- $('importFiles').value='';$('kind').value=r.kind||'web';kindChanged();parentId=t.id;$('title').textContent=mode;$('name').value=r.name;
+ $('workspace').value='';wsView();$('importFiles').value='';$('kind').value=r.kind||'web';kindChanged();parentId=t.id;$('title').textContent=mode;$('name').value=r.name;
  $('parent').textContent='Based on '+r.name+' · '+t.id.slice(0,8);
- $('lives').checked=!!r.lives;
- $('game').checked=r.game??/asteroid|asteroidy|arcade|canvas game/i.test(r.prompt);
  $('audit').checked=mode==='Review only';
  restore(r);
  if($('audit').checked&&!$('reviewer').value)$('reviewer').value=$('model').value;
@@ -400,15 +972,15 @@ for(const [file,code] of Object.entries(r.files)){const d=add(o,'details','');ad
 let removing=false;
 const finishedBuild=r=>['done','paused','failed'].includes(r.status);
 function removalButton(el,rows,all){
- const btn=add(el,'button',all?'Delete all projects':'Delete project','removeProject');
+ const btn=add(el,'button',all?'Delete all projects':rows[0]?.workspace?'Delete build':'Delete project','removeProject');
  btn.type='button';
  btn.disabled=!rows.length||rows.some(r=>!finishedBuild(r));
  if(btn.disabled)btn.title='Wait for queued or active builds to finish, or pause them first.';
  btn.onclick=async()=>{
   if(removing)return;
   const ids=rows.map(r=>r.id),root=all?'*':rows[0].root;
-  const target=all?'ALL '+new Set(rows.map(r=>r.root)).size+' projects':rows[0].name+' ('+root.slice(0,8)+')';
-  const warning='Permanently delete '+target+'?\n\n'+ids.length+' versions including files, reviews, checkpoints and logs will be lost. This cannot be undone.';
+  const target=all?'ALL '+new Set(rows.map(projectGroup)).size+' projects':rows[0].name+' ('+root.slice(0,8)+')';
+  const warning=!all&&rows[0].workspace?'Delete this build log and review history? Workspace files and local Git commits will remain.':'Permanently delete '+target+'?\n\n'+ids.length+' versions including files, reviews, checkpoints and logs will be lost. This cannot be undone.';
   const confirmation=all?'DELETE ALL':'DELETE PROJECT';
   if(all?prompt(warning+'\n\nType DELETE ALL to confirm.')!==confirmation:!confirm(warning))return;
   removing=true;btn.disabled=true;
@@ -417,7 +989,7 @@ function removalButton(el,rows,all){
    if(ids.includes(parentId))clearForm();
    if(ids.includes(key)){
     key=last=renderedId=renderedText='';
-    $('out').replaceChildren();add($('out'),'h2','Build preview');add($('out'),'p','Select a project or start a new one.');
+    followSelect({id:''},{});$('sideData').hidden=true;$('sideEmpty').hidden=false;$('sideTitle').textContent='Build details';$('sideRef').textContent='';$('out').replaceChildren();add($('out'),'h2','Build preview');add($('out'),'p','Select a project or start a new one.');
    }
    $('jobs').dataset.sig='';
    $('removeNotice').textContent='Deleted '+result.projects+' project(s), '+result.deleted+' version(s).';
@@ -425,22 +997,23 @@ function removalButton(el,rows,all){
   finally{removing=false;btn.disabled=false;refresh()}
  }
 }
+function projectGroup(row){return row.workspace?'ws:'+row.workspace:'project:'+row.root}
 async function refresh(){if(busy||removing)return;busy=true;try{
 const rows=await request('/projects');if(!key&&rows.length)key=rows[0].id;
 if(removing)return;
 const signature=JSON.stringify(rows)+key;
 if($('jobs').dataset.sig!==signature){
 $('jobs').dataset.sig=signature;$('jobs').replaceChildren();const groups=new Map();
-for(const row of rows){if(!groups.has(row.root))groups.set(row.root,[]);groups.get(row.root).push(row)}
+for(const row of rows){const id=projectGroup(row);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row)}
 for(const group of groups.values()){
- const d=add($('jobs'),'details','');d.open=group.some(x=>x.id===key);add(d,'summary',group[0].name+' ('+group.length+')');
- for(const [i,row] of group.entries()){let b=add(d,'button','v'+(group.length-i)+' · '+(row.audit?'Review':'Build')+' · '+row.id.slice(0,8),row.id===key?'selected':'');add(b,'small',row.status+' · '+new Date(row.created*1000).toLocaleString(),row.status);b.onclick=()=>{key=row.id;last='';refresh()}}
- removalButton(d,group,false)
+ const d=add($('jobs'),'details','');d.open=group.some(x=>x.id===key);add(d,'summary',group[0].name+' ('+group.length+')'+(group[0].workspace?' · '+group[0].workspace.slice(0,8):''));
+ for(const [i,row] of group.entries()){let b=add(d,'button','v'+(group.length-i)+' · '+(row.audit?'Review':'Build')+' · '+row.id.slice(0,8),row.id===key?'selected':'');add(b,'small',row.status+' · '+new Date(row.created*1000).toLocaleString(),row.status);b.onclick=()=>{key=row.id;last='';refresh()};if(row.workspace&&row.id===key)removalButton(d,[row],false)}
+ if(!group[0].workspace)removalButton(d,group,false)
 }
 $('removeAll').replaceChildren();if(rows.length)removalButton($('removeAll'),rows,true);
 }
 if(key&&last!==key){const t=await request('/tasks/'+key);if(!removing&&t.id===key){show(t);if(['failed','paused','done'].includes(t.status))last=key}}
 }catch(e){error(e)}finally{busy=false}}
-request('/chat/models').then(v=>{for(const m of v.models){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician'])$(id).add(new Option(m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
-refresh();setInterval(refresh,3000)
+request('/chat/models').then(v=>{for(const m of v.models){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+loadWorkspaces().catch(error);refresh();setInterval(refresh,3000)
 </script></html>"""

@@ -58,3 +58,5 @@ Thumbs.db
 /install-dashboard.sh
 /install-panel.sh
 compose.local.yaml
+
+gpu-status.sh
