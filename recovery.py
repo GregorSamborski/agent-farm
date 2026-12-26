@@ -34,6 +34,10 @@ def tracked_post(state,b,args,timeout):
     started=time.monotonic()
     response=None
     try:
+        import external_models
+        if external_models.external(args["model"]):
+            response = external_models.chat(args, timeout)
+            return response
         import farm_live
         viewer=None if state and state.get("parallel_trial") else farm_live.connect()
         if viewer is None:
