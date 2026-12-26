@@ -22,7 +22,18 @@ def enforced():
     return os.getenv("FARM_ZERO_BUDGET", "").strip().lower() not in ("", "off", "false", "0", "no")
 
 
+def saved_models():
+    return []
+
+
 def models(zero=False):
+    configured = environment_models(zero)
+    if zero or enforced():
+        return configured
+    return list(dict.fromkeys(configured + saved_models()))
+
+
+def environment_models(zero=False):
     free = [FREE] if os.getenv("FARM_OPENROUTER_FREE", "").lower() in ("1", "true", "yes", "on") else []
     if zero or enforced():
         return free
@@ -32,23 +43,23 @@ def models(zero=False):
             + _configured(FREEAI, "FARM_FREEAI_MODELS"))
 
 
+def valid_id(name):
+    return (isinstance(name, str) and len(name) <= 148
+            and bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*", name))
+            and not name.endswith((":cloud", "-cloud")))
+
+
 def _configured(prefix, setting):
     names = (s.strip() for s in os.getenv(setting, "").split(","))
     return list(dict.fromkeys(prefix + s for s in names
-                if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,150}", s)
-                and not s.endswith((":cloud", "-cloud"))))
+                if valid_id(s)))
 
 
 def external(model):
     return bool(model and model.startswith((PREFIX, GEMINI, FREEAI, ROUTER, CLAUDE)))
 
 
-def chat(args, timeout, zero=False):
-    model = args["model"]
-    if (zero or enforced()) and model != FREE:
-        raise RuntimeError("Zero Budget blocks this external model")
-    if model not in models(zero):
-        raise RuntimeError("External model is disabled or no longer configured")
+def connection(model):
     if model == FREE:
         prefix, setting, base = ROUTER, "FARM_OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"
     elif model.startswith(CLAUDE):
@@ -60,9 +71,6 @@ def chat(args, timeout, zero=False):
     else:
         prefix, setting = PREFIX, "FARM_EXTERNAL_API_KEY"
         base = (os.getenv("FARM_EXTERNAL_BASE_URL") or DEFAULT).rstrip("/")
-    key = os.getenv(setting, "").strip()
-    if not key:
-        raise RuntimeError(f"Missing {setting} on worker")
     try:
         url = urlsplit(base)
         valid = (url.scheme == "https" and url.hostname and url.username is None
@@ -72,6 +80,19 @@ def chat(args, timeout, zero=False):
         valid = False
     if not valid:
         raise RuntimeError("Expected an HTTPS base URL without credentials, query or fragment")
+    return prefix, setting, base
+
+
+def chat(args, timeout, zero=False):
+    model = args["model"]
+    if (zero or enforced()) and model != FREE:
+        raise RuntimeError("Zero Budget blocks this external model")
+    if model not in models(zero):
+        raise RuntimeError("External model is disabled or no longer configured")
+    prefix, setting, base = connection(model)
+    key = os.getenv(setting, "").strip()
+    if not key:
+        raise RuntimeError(f"Missing {setting} on worker")
     messages = [dict(m) for m in args["messages"]]
     for message in messages:
         images = message.pop("images", [])
