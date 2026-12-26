@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.4 - Optional external build models
+
+- Mix Ollama and [Chat Completions models](docs/external-models.md) by role in Developer.
+- Configure a worker key, an explicit model list and an optional HTTPS base URL.
+- Skip automatic local Farm history injection for external calls.
+
 ## 0.29.3 - Local build memory
 
 - Share bounded local Markdown notes across manager, developers and reviewers.
