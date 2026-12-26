@@ -10,6 +10,10 @@ import recovery
 
 class ExternalModels(unittest.TestCase):
     def setUp(self):
+        # Provider transport fixtures use only environment IDs. Catalog tests use SQLite.
+        saved = patch.object(provider, "saved_models", return_value=[])
+        saved.start()
+        self.addCleanup(saved.stop)
         env = patch.dict(os.environ, {"FARM_EXTERNAL_MODELS": "demo, vendor/m, demo",
                                       "FARM_EXTERNAL_API_KEY": "test-key"}, clear=True)
         env.start()
