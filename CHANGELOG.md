@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.1 - Tree-sitter workspace map
+
+- Index Python, JavaScript, JSX, TypeScript and TSX definitions, local imports and likely calls. Weight neighbours of relevant files. Use the same accepted head for all retries.
+- Reuse unchanged parses after a commit. Cap indexing at 600 files, 300000 bytes per file and 8 MB total. Map hints do not authorize writes. Fall back to the path inventory if the parser is unavailable.
+- Rebuild api, worker and scheduler for new Python packages.
+
 ## 0.29.0 - Durable workspace checkpoints
 
 - Persist the pending patch, read coordinates, elapsed worker time and remaining repairs in the existing job record. Verify the saved base and replay in a fresh stage before running checks again.
