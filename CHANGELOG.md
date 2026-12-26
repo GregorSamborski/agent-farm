@@ -2,6 +2,10 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.5 - Worker checkpoint recovery
+
+- Initialize visual QA on every worker path, validate saved suites and clear stale candidate evidence when resuming interrupted edits. Preserve accepted commits and ticket history.
+
 ## 0.28.4 - Workspace QA coverage and edit context
 
 - Check new browser cases against acceptance criteria before implementation. Preserve saved regression cases.

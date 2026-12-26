@@ -3,6 +3,7 @@ from typing import Literal
 import difflib
 import edit_context as ec
 import qa_scope
+import visual_qa
 import project_memory
 import recovery, delegation, workspace_tasks as wt
 import httpx
@@ -579,12 +580,26 @@ def _pass(key,b,attempt,state):
         if not recovered:state["worker_suite_ready"]=False
         if recovered and state.get("worker_suite_ready") and b.automatic_qa:
             suite=state.get("qa_cases")
+            if not isinstance(suite,list):
+                tq.block(state,"missing saved browser suite")
+            try:
+                for case in suite:
+                    auto.Case.model_validate(case)
+                previous=state.get("qa_previous",0)
+                if type(previous) is not int or not 0<=previous<=len(suite):
+                    raise ValueError("invalid saved regression count")
+            except ValueError as exc:
+                tq.block(state,"invalid saved browser suite: "+str(exc)[:160])
+            if any(t["status"]!="done" for t in tickets):
+                visual_qa.reset(state)
+                for field in ("workspace_final","qa_results","qa_failure_frames","pending_qa_diff","qa_invalid","qa_owner"):
+                    state.pop(field,None)
+                state["log"].append(f"Restored {len(suite)} browser scenarios · candidate checks will run again")
         elif b.automatic_qa and any(t["kind"] not in ("REVIEW","DIAGNOSE") for t in tickets):
             with j.engine.begin() as db:
                 root,info,_=baseline(db,b.workspace,head)
                 initial=source_view(root,[])
                 initial["tree"]=inventory(root,info,b.prompt)
-            import visual_qa
             visual_qa.reset(state)
             if state.get("architecture"):initial["advisory_architecture"]=state["architecture"]
             initial["acceptance"]=[dict(ticket=i,task=x["task"],check=x["check"]) for i,x in enumerate(tickets,1)]
