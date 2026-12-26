@@ -9,6 +9,7 @@ from fastapi import HTTPException, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 import jobs as j
+import external_models
 from jobs import s, c, tasks
 from renderer import send
 
@@ -58,6 +59,7 @@ def discover_modes(model,bucket):
 
 
 def thinking_modes(model):
+    if external_models.external(model):return []
     try:
         return discover_modes(model,int(time.time()//300))
     except (httpx.HTTPError,ValueError,TypeError,AttributeError):
@@ -708,7 +710,8 @@ def _generate(b, instruction, data, plan=False):
     if isinstance(data,dict) and data.get("implementation_directive"):
         instruction += rules.REVIEW if plan=="review" else rules.WRITER
     instruction = team_instruction(b, instruction)
-    data=farm_memory.with_notes(data)
+    if not external_models.external(b.model):
+        data=farm_memory.with_notes(data)
     compact=False
     if b.workspace:
         import context_pack
@@ -1251,7 +1254,7 @@ def build_configured(key,text,attempt):
             if not db.execute(tasks.update().where(c.id==key,c.status=="running",c.attempts==attempt,
                     c.error.is_distinct_from("Pause requested")).values(result=r,due=int(time.time())+300)).rowcount:
                 return outcome
-        available=[m for m in installed_models() if not m.endswith(":cloud") and not m.endswith("-cloud")]
+        available=[m for m in installed_models() + external_models.models() if not m.endswith(":cloud") and not m.endswith("-cloud")]
         if b.diagnostician not in available:
             raise ValueError("Diagnostic model unavailable")
         choices=[m for m in available if m!=b.model]
@@ -2164,6 +2167,11 @@ def project_rows(db):
 def mount(app):
     from developer_ui import PAGE
 
+    @app.get("/developer/models")
+    def build_models():
+        from cockpit import installed_models
+        return {"models": installed_models(), "external": external_models.models()}
+
     @app.get("/developer/thinking")
     def thinking_options(model:str):
         from cockpit import installed_models
@@ -2190,15 +2198,15 @@ def mount(app):
             b.game = b.lives = False
         if b.parent and previous(b.parent).get("kind", "web") != b.kind:
             raise HTTPException(422, "Parent project type mismatch")
-        available = installed_models()
+        available = installed_models() + external_models.models()
         for specialist in (b.architect,b.qa_model):
             if specialist and (not b.workspace or specialist not in available or specialist.endswith((":cloud","-cloud"))):
-                raise HTTPException(422,"Workspace specialists require installed local models")
+                raise HTTPException(422,"Workspace specialists require configured models")
         if b.audit or not b.diagnostician:
             b.restarts=0
             b.diagnostician=""
         elif b.diagnostician not in available or b.diagnostician.endswith((":cloud","-cloud")):
-            raise HTTPException(422,"Choose an installed local diagnostic model")
+            raise HTTPException(422,"Choose an configured diagnostic model")
         if not b.audit and b.panel:
             if not b.manager or not b.reviewer or any(m not in available for m in b.panel):
                 raise HTTPException(422,"Panel needs a manager, a reviewer and installed models")
@@ -2229,7 +2237,7 @@ def mount(app):
                 import workspace_build
                 if any(m.endswith((":cloud","-cloud")) or m not in available
                        for m in (b.model,b.manager,b.alternate,b.third,b.reviewer) if m):
-                    raise HTTPException(422,"Workspace requires local installed models")
+                    raise HTTPException(422,"Workspace requires configured models")
                 workspace_build.enqueue(db,b)
                 import workspace_queue
                 workspace_queue.check_direct(db,b.workspace)
