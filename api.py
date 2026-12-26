@@ -67,7 +67,7 @@ def get(key: str):
         import json
         try:
             brief=json.loads(text)
-            data["selected_team"]={k:brief[k] for k in ("manager","model","alternate","third",
+            data["selected_team"]={k:brief[k] for k in ("zero_budget","manager","model","alternate","third",
                 "reviewer","diagnostician","architect","qa_model","panel","audit","name","prompt","kind","workspace",
                 "minutes","repairs","restarts","thinking","team_rules","operation","skip_blocked",
                 "lock_html","game","lives","verbose","adaptive","smart_route","explore","profile","prefer_loaded","auto_split","evidence_review","specialize","experiment","parallel_edits") if isinstance(brief,dict) and k in brief}
@@ -99,7 +99,7 @@ import build_control
 build_control.mount(app)
 import farm_workspace
 farm_workspace.mount(app)
-app.version = "0.29.5"
+app.version = "0.29.6"
 
 @app.get("/statistics")
 def statistics_page():
