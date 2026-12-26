@@ -100,6 +100,8 @@ def pack(data,role,context,output,instruction,state=None):
             if len(kept)!=len(result["matches"]):
                 result.update(matches=kept,partial=True)
     if size(d)>target:
+        d.pop("farm_history", None)
+        d.pop("farm_history_rule", None)
         # Last error and actual patch remain available. Prune historical hints first.
         for key in ("error_trace","project_memory","lessons","advisory_architecture","repo_map",
                     "call_sites","completed","rejected_diff","historical_hint"):

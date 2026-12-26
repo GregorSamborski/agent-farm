@@ -9,7 +9,7 @@ x-app: &app
     FARM_LOOP_SWITCH: "${FARM_LOOP_SWITCH:-3}"
     FARM_LOOP_UNCHANGED: "${FARM_LOOP_UNCHANGED:-3}"
     FARM_LOOP_STALL: "${FARM_LOOP_STALL:-5}"
-  depends_on:
+  depends_on: &dependencies
     db:
       condition: service_healthy
     redis:
@@ -82,8 +82,33 @@ services:
       interval: 8s
       timeout: 4s
       retries: 5
-  worker:
+  memory-init:
+    build: .
+    user: "0:0"
+    network_mode: none
     volumes:
+      - &memory "${AGENT_FARM_MEMORY_DIR:-${HOME}/.agent-farm/memory}:/memory"
+    command:
+      - python
+      - -c
+      - |
+        import os
+        for path in ("/memory/global", "/memory/projects"):
+            try:
+                os.mkdir(path, 0o700)
+            except FileExistsError:
+                continue
+            os.chown(path, 10001, -1, follow_symlinks=False)
+  worker:
+    depends_on:
+      <<: *dependencies
+      memory-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *common_env
+      AGENT_FARM_MEMORY_DIR: /memory
+    volumes:
+      - *memory
       - render_exchange:/exchange
       - farm_workspace:/workspaces
     <<: *app

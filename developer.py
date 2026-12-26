@@ -439,6 +439,7 @@ def apply_patch(files, raw):
 
 
 import implementation_rules as rules
+import farm_memory
 
 class Ticket(BaseModel):
     directive: rules.Directive | None = None
@@ -707,6 +708,7 @@ def _generate(b, instruction, data, plan=False):
     if isinstance(data,dict) and data.get("implementation_directive"):
         instruction += rules.REVIEW if plan=="review" else rules.WRITER
     instruction = team_instruction(b, instruction)
+    data=farm_memory.with_notes(data)
     compact=False
     if b.workspace:
         import context_pack
@@ -1198,12 +1200,26 @@ def build(key,text,attempt):
     token=call_job.set((key,attempt))
     disabled_token=unsupported_think.set(set())
     state_token=call_state.set(None)
+    memory_token=farm_memory.current.set("")
     try:
-        if json.loads(text).get("workspace"):
+        brief=json.loads(text)
+
+        def lookup(parent):
+            with j.engine.connect() as db:
+                raw=db.scalar(s.select(c.text).where(c.id==parent,c.agent=="developer"))
+                return json.loads(raw) if raw else None
+
+        project,notes=farm_memory.start(key,brief,lookup)
+        farm_memory.current.set(notes)
+        if brief.get("workspace"):
             import workspace_build
-            return workspace_build.run(key,Brief.model_validate_json(text),attempt)
-        return build_configured(key,text,attempt)
+            outcome=workspace_build.run(key,Brief.model_validate_json(text),attempt)
+        else:
+            outcome=build_configured(key,text,attempt)
+        farm_memory.finish(project,key,attempt,brief,outcome)
+        return outcome
     finally:
+        farm_memory.current.reset(memory_token)
         unsupported_think.reset(disabled_token)
         call_state.reset(state_token)
         call_job.reset(token)

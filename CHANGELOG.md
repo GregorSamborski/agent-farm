@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.3 - Local build memory
+
+- Share bounded local Markdown notes across manager, developers and reviewers.
+- Keep per-workspace or per-build-family summaries outside generated repositories.
+- Preserve the existing workspace memory and drop optional local notes first under context pressure.
+
 ## 0.29.2 - Workspace context and memory
 
 - Select relevant accepted changes and lessons by ticket, symbols and ranked files. Reuse the repository map instead of repeating its import list.

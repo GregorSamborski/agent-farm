@@ -204,3 +204,30 @@ Contributions, bug reports and suggestions are welcome.
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+## Local build memory (0.29.3)
+
+On Ubuntu, rebuild with `docker compose up -d --build`. The worker mounts
+`~/.agent-farm/memory` at `/memory`. To relocate it, set
+`AGENT_FARM_MEMORY_DIR` to an absolute host directory in your shell or
+Compose .env. Use a dedicated directory outside your repositories.
+Compose creates missing global and projects directories for UID 10001.
+Existing directories must already be writable by that UID. On a standard
+Docker installation use sudoedit for host edits if needed. Inspect with
+`docker compose exec worker ls /memory/projects`.
+
+- global/ contains PREFERENCES.md, RULES.md and LESSONS.md.
+- projects/workspace-<id>/ or projects/build-<root-task-id>/ contains
+  PROJECT.md, ARCHITECTURE.md and DECISIONS.md. Continuations and retries
+  share their root when the parent records are available.
+- Edit these six notes manually. At build start the team reads the first
+  160 characters of each and up to 480 characters of the latest TASKS.md.
+  These are advisory hints. Workspace context packing can omit them.
+- Each returned build outcome replaces TASKS.md and writes logs/<task>-<attempt>.md
+  with goal excerpt, status and ticket progress. Concurrent completions
+  retain independent logs. A killed worker may leave no summary.
+
+Notes go into model requests. Keep secrets out of them. Global notes are
+shared across projects. Logs persist after database cleanup and can be
+removed manually. Storage errors produce worker warnings. No Git sync or
+extra model calls. This complements the existing in-workspace history.
