@@ -63,3 +63,31 @@ class ExternalModels(unittest.TestCase):
             with self.assertRaises(RuntimeError) as error:
                 provider.chat(self.args, 5)
             self.assertNotIn("test-key", str(error.exception))
+
+    @patch("external_models.httpx.post")
+    def test_google_isolated_from_custom_provider(self, post):
+        os.environ.update(FARM_GEMINI_MODELS="demo, demo", FARM_GEMINI_API_KEY="google-only",
+                          FARM_EXTERNAL_BASE_URL="https://example.org/v1")
+        self.assertIn("gemini-api::demo", provider.models())
+        self.assertTrue(provider.external("gemini-api::demo"))
+        post.return_value = httpx.Response(200, json={
+            "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
+        for alias, host, token, limit in [
+            ("gemini-api::demo", "https://generativelanguage.googleapis.com/v1beta/openai",
+             "google-only", "max_tokens"),
+            ("external:demo", "https://example.org/v1", "test-key", "max_completion_tokens")
+        ]:
+            provider.chat(dict(self.args, model=alias), 10)
+            self.assertEqual(post.call_args.args[0], host + "/chat/completions")
+            request = post.call_args.kwargs
+            self.assertEqual(request["headers"]["Authorization"], "Bearer " + token)
+            self.assertEqual(request["json"]["model"], "demo")
+            self.assertEqual(request["json"][limit], 100)
+
+    @patch("external_models.httpx.post")
+    def test_no_google_fallback(self, post):
+        os.environ["FARM_GEMINI_MODELS"] = "demo"
+        for model in ["gemini-api::demo", "gemini-api::other"]:
+            with self.assertRaises(RuntimeError):
+                provider.chat(dict(self.args, model=model), 10)
+        post.assert_not_called()
