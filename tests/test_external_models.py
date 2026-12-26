@@ -91,3 +91,43 @@ class ExternalModels(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 provider.chat(dict(self.args, model=model), 10)
         post.assert_not_called()
+
+    @patch("external_models.httpx.post")
+    def test_zero_budget_worker_blocks_before_network(self, post):
+        os.environ.update(FARM_FREEAI_MODELS="auto-coding", FARM_FREEAI_API_KEY="balance",
+                          FARM_GEMINI_MODELS="demo", FARM_GEMINI_API_KEY="google")
+        self.assertEqual(provider.models(True), [])
+        for name in provider.models() + ["openrouter::paid", provider.FREE]:
+            b = SimpleNamespace(model=name, workspace="", zero_budget=True)
+            with self.assertRaises(RuntimeError):
+                recovery.tracked_post(None, b, dict(self.args, model=name), 10)
+        os.environ["FARM_ZERO_BUDGET"] = "1"
+        self.assertEqual(provider.models(), [])
+        with self.assertRaises(RuntimeError):
+            provider.chat(self.args, 10)
+        post.assert_not_called()
+
+    @patch("external_models.httpx.post")
+    def test_router_only_and_no_paid_retry(self, post):
+        os.environ.update(FARM_OPENROUTER_FREE="1", FARM_OPENROUTER_API_KEY="router",
+                          FARM_EXTERNAL_BASE_URL="https://example.org", FARM_ZERO_BUDGET="true")
+        self.assertEqual(provider.models(), [provider.FREE])
+        post.return_value = httpx.Response(429)
+        with self.assertRaisesRegex(RuntimeError, "429"):
+            provider.chat(dict(self.args, model=provider.FREE), 10)
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
+        kwargs = post.call_args.kwargs
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer router")
+        self.assertEqual(kwargs["json"]["model"], "openrouter/free")
+        self.assertEqual(kwargs["json"]["provider"]["max_price"]["completion"], 0)
+
+    @patch("external_models.httpx.post")
+    def test_freeai_balance_route(self, post):
+        os.environ.update(FARM_FREEAI_MODELS="auto-coding", FARM_FREEAI_API_KEY="balance")
+        post.return_value = httpx.Response(200, json={
+            "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
+        provider.chat(dict(self.args, model="free-ai::auto-coding"), 10)
+        self.assertEqual(post.call_args.args[0], "https://api.free.ai/v1/chat/completions")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer balance")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "auto-coding")
