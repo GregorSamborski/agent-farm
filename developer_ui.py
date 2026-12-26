@@ -105,7 +105,7 @@ main>*{min-width:0}
 <label><input type="checkbox" id="autonomy" checked style="width:auto"> Autonomous diagnosis</label>
 <label><input type="checkbox" id="delegation" checked style="width:auto"> Agent delegation</label>
 <small>Requires autonomous diagnosis. Up to two handoff decisions and one manager ruling per incident.</small>
-<small>Uses extra local model calls after failures. Select a different Final reviewer for independent diagnosis. Diagnostics may contain code.</small>
+<small>Uses extra model calls after failures. Select a different Final reviewer for independent diagnosis. Diagnostics may contain code.</small>
 <label>Output tokens per model call<select id="outputTokens"><option value="0">Auto · role defaults</option><option>4096</option><option>6144</option><option>8192</option><option>12288</option><option>16384</option></select></label>
 <label>Context tokens<select id="contextTokens"><option>8192</option><option selected>16384</option><option>32768</option><option>65536</option><option value="131072">131072 (128K, experimental)</option></select></label>
 <small>Manual output capped at half the context. 128K increases memory demand. Output remains capped at 16384.</small>
@@ -1017,6 +1017,14 @@ $('removeAll').replaceChildren();if(rows.length)removalButton($('removeAll'),row
 }
 if(key&&last!==key){const t=await request('/tasks/'+key);if(!removing&&t.id===key){show(t);if(['failed','paused','done'].includes(t.status))last=key}}
 }catch(e){error(e)}finally{busy=false}}
-request('/chat/models').then(v=>{for(const m of v.models){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+request('/developer/models').then(v=>{
+ if(v.external.length){
+  const warning=document.createElement('small');
+  warning.style.color='#ffcc87';
+  warning.textContent='External roles may send prompts, source, logs and screenshots to a paid provider, including retries and follow-up tasks.';
+  $('model').after(warning);
+  if(!v.models.length)$('model').add(new Option('Choose a model',''));
+ }
+ for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
 loadWorkspaces().catch(error);refresh();setInterval(refresh,3000)
 </script></html>"""
