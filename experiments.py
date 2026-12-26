@@ -17,6 +17,9 @@ def ready(b,t,feedback):
         (b.experiment=="rescue" and (len(feedback)>=3 or t.get("early_rescue"))))
 
 def merge(state,local):
+    for role,metrics in local.get("context_stats",{}).items():
+        target=state.setdefault("context_stats",{}).setdefault(role,{})
+        for field,value in metrics.items():target[field]=target.get(field,0)+value
     for bucket,keys in (("model_usage",("model",)),("role_samples",("model","role"))):
         for row in local.get(bucket,[]):
             target=state.setdefault(bucket,[])

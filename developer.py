@@ -707,6 +707,12 @@ def _generate(b, instruction, data, plan=False):
     if isinstance(data,dict) and data.get("implementation_directive"):
         instruction += rules.REVIEW if plan=="review" else rules.WRITER
     instruction = team_instruction(b, instruction)
+    compact=False
+    if b.workspace:
+        import context_pack
+        if plan in context_pack.ROLES:
+            data=context_pack.pack(data,plan,b.context_tokens,b.output_tokens,instruction,call_state.get())
+            compact=True
     if plan in ("visual_plan","visual_review"):
         data=data.copy()
         images=data.pop("_images")
@@ -720,7 +726,7 @@ def _generate(b, instruction, data, plan=False):
         ),
         messages=[
             dict(role="system", content=instruction),
-            dict(role="user", content=json.dumps(data, ensure_ascii=False)),
+            dict(role="user", content=json.dumps(data, ensure_ascii=False,separators=(",",":") if compact else None)),
         ],
     )
     if plan in ("guard_review","appeal","ruling","coverage"):

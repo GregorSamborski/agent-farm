@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.2 - Workspace context and memory
+
+- Select relevant accepted changes and lessons by ticket, symbols and ranked files. Reuse the repository map instead of repeating its import list.
+- Deduplicate tool matches and compact optional history for workspace read, tool and edit requests. Preserve writable snippets, line windows, acceptance criteria and locked paths. No extra model calls.
+- Report compact JSON payload bytes by role under context_stats, including comparison variants. Estimates exclude instructions, schemas and model-specific tokenization.
+
 ## 0.29.1 - Tree-sitter workspace map
 
 - Index Python, JavaScript, JSX, TypeScript and TSX definitions, local imports and likely calls. Weight neighbours of relevant files. Use the same accepted head for all retries.
