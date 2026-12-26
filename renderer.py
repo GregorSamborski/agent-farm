@@ -77,8 +77,8 @@ def run_cases(browser,route,url,cases):
             page.goto(url,wait_until="load",timeout=2500)
             page.wait_for_timeout(150)
             def locate(s):
-                sel=s["selector"].strip()
-                if not re.fullmatch(r"[a-zA-Z0-9_#. -]+",sel):raise ValueError("Unsupported selector")
+                from qa_css import normalize
+                sel=normalize(s["selector"])
                 loc=page.locator("css="+sel)
                 if s.get("label"):
                     if s["action"] not in ("click","hover"):raise ValueError("Invalid label")

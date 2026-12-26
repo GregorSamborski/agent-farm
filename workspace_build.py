@@ -1,6 +1,8 @@
 """Transactional Developer stages for local workspaces."""
 from typing import Literal
 import difflib
+import edit_context as ec
+import qa_scope
 import project_memory
 import recovery, delegation, workspace_tasks as wt
 import httpx
@@ -341,7 +343,7 @@ def range_request(root,writer,instruction,payload,progress):
                 if any(x["whole"] for x in windows):e.first=e.last=0
                 else:problems.append(e.path+" was not fully read. Use visible lines.")
             elif not any(x["first"]<=e.first<=e.last<=x["last"] for x in windows):
-                problems.append(e.path+" requires a valid visible interval.")
+                problems.append(ec.range_reason(e,windows))
         if not problems:return patch
         if attempt:raise ValueError("Invalid line edit: "+" | ".join(problems)[:600])
         progress("Correcting line ranges · "+problems[0][:160],writer.model,"Developer")
@@ -603,6 +605,8 @@ def _pass(key,b,attempt,state):
                 suite[:]=auto.merge_cases(suite[:k],existing+suite[k:])
                 state["log"].append(f"QA after restart · {len(suite)} unique scenarios · {len(auto.batches(suite))} batches")
         if suite is not None:
+            if not recovered or "qa_coverage" not in state:
+                qa_scope.preflight(b,state,tickets,suite,progress)
             tq.bind(state,suite,tickets)
         state["worker_suite_ready"]=suite is not None
         repairs=b.repairs
@@ -712,7 +716,8 @@ def _pass(key,b,attempt,state):
                         state.pop("qa_results",None)
                         state.pop("qa_failure_frames",None)
                         visual_qa.reset(state)
-                        payload["acceptance_tests"]=suite
+                        payload["acceptance_tests"]=tq.select(state,suite,t)
+                        payload["coverage_gap"]=t.get("qa_gap")
                         payload["reserved_paths"]=[auto.PLAN,auto.REPORT]
                     if b.autonomy:
                         payload.update(original_brief=b.prompt,lessons=recovery.memory(stage))
@@ -748,12 +753,18 @@ def _pass(key,b,attempt,state):
                             else:
                                 selection=Selection.model_validate_json(d.generate(writer,SELECT,payload,"ws_read"))
                             reads=excerpts(stage,selection,manifest["paths"])
+                            paths=[x["path"] for x in info["entries"] if not x["directory"] and allowed(x["path"])]
+                            payload["call_sites"]=ec.impact(stage,paths,ws.target,reads)
                             if b.tool_rounds and manifest["paths"]:
                                 from agent_tools import explore
                                 explore(stage,writer,payload,reads,state,progress,number)
                             state["log"].append("Read · "+(", ".join(x["path"] for x in reads) or "new files"))
                             payload["snippets"]=numbered_reads(stage,reads) if fallback else reads
                             payload.pop("tree")
+                            if fallback and not payload["snippets"] and reads:
+                                fallback=False
+                                payload["snippets"]=reads
+                                state["log"].append("No complete line window · exact search only")
                             progress("Preparing workspace edits",actor,"Developer")
                             if fallback:
                                 full=whole_paths(payload["snippets"])
@@ -789,6 +800,10 @@ def _pass(key,b,attempt,state):
                         if b.autonomy and "LESSONS.md" in outputs:
                             raise ValueError("LESSONS.md is managed by the worker")
                         view=source_view(stage,outputs)
+                        paths=[x["path"] for x in info["entries"] if not x["directory"] and allowed(x["path"])]
+                        view["call_sites"]=ec.impact(stage,sorted(set(paths)|set(outputs)),ws.target,diff=diff)
+                        if view["call_sites"]:
+                            state["log"].append("Static call-site hints · "+str(view["call_sites"]["total"]))
                         if b.autonomy and t.get("recovery"):
                             view["diagnosis"]=t["recovery"]
                         if delegate and t.get("handoff"):
@@ -818,7 +833,10 @@ def _pass(key,b,attempt,state):
                             bundle=web_bundle(stage)
                             if suite is not None:bundle.pop(auto.PLAN,None)
                             if suite is not None and last:
+                                before=len(suite)
                                 auto.recover_skipped(b,state,suite,bundle,entry,progress)
+                                if len(suite)>before:
+                                    qa_scope.preflight(b,state,tickets,suite,progress)
                             if suite is not None and not verified:
                                 scoped=tq.prepare(b,state,t,number,suite,bundle,entry,progress)
                             if suite is not None and not last:
@@ -975,6 +993,14 @@ def _pass(key,b,attempt,state):
                                 continue
                             raise InterruptedError(str(exc))
                         reason=recovery.clean(exc)[:500]
+                        count=ec.range_failure(t,reason)
+                        if count:
+                            fallback=False
+                            replay=None
+                            state["log"].append("Numbered edit rejected · refresh reads and use exact search")
+                            if count>=2:
+                                prevent_retry=True
+                                raise InterruptedError("Repeated invalid line ranges. Edits discarded. "+reason[:260])
                         category=evolution.pattern(reason)
                         if b.specialize and category:t["failure_category"]=category
                         if repairs and fresh and elapsed_write is None and (category=="size" or (category and t["tries"]>=2)):
@@ -995,7 +1021,9 @@ def _pass(key,b,attempt,state):
                                 prevent_retry=True
                                 if b.verbose:state["pending_qa_diff"]=diff
                                 raise InterruptedError("QA dispute · check the scenario before retrying. Candidate not committed. Developer score unchanged. "+reason[:240])
-                            if delegate and repairs and not cycle and owner:
+                            if count:
+                                replay=None
+                            elif delegate and repairs and not cycle and owner:
                                 initial=state["incidents"][-1].get("suggested_owner",owner)
                                 default=models[min(t["tries"]//2,len(models)-1)]
                                 if b.smart_route:default=adaptive.choose(state,pool,past,speed,used)

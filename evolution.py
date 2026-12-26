@@ -66,7 +66,7 @@ def queue(tickets):
         if tickets[i] is t:i+=1
 
 def role(plan):
-    return {"guard_review":"Review","coverage":"QA coverage","appeal":"Appeal","ruling":"Arbitration","architecture":"Architecture","review":"Review","qa_plan":"QA planning","qa_final":"Final review",
+    return {"guard_review":"Review","qa_scope":"QA coverage","coverage":"QA coverage","appeal":"Appeal","ruling":"Arbitration","architecture":"Architecture","review":"Review","qa_plan":"QA planning","qa_final":"Final review",
         "visual_plan":"Visual QA","visual_review":"Visual QA","assign":"Planning","assess":"Acceptance",
         "recovery":"Diagnosis","diagnose":"Diagnosis","split":"Decomposition","ws_edit":"Coding",
         "ws_lines":"Coding","ws_read":"Code reading","ws_tool":"Tools"}.get(plan)
@@ -118,6 +118,9 @@ def valid_shape(plan,answer):
         "split":Breakdown,"ws_edit":wb.Patch,"ws_lines":wb.RangePatch,"ws_read":wb.DelegatingSelection,
         "ws_tool":agent_tools.Action}.get(plan)
     from review_guard import SCHEMAS
+    if plan=="qa_scope":
+        from qa_scope import Mapping
+        schema=Mapping
     schema=schema or SCHEMAS.get(plan)
     if schema is None:return False
     try:schema.model_validate_json(answer)

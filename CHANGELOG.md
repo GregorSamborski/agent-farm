@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.4 - Workspace QA coverage and edit context
+
+- Check new browser cases against acceptance criteria before implementation. Preserve saved regression cases.
+- Share CSS normalization between worker and browser. Rebuild browser, api, scheduler and worker.
+- Add static call-site hints to edit and review requests. Limit retries for invalid numbered edits.
+
 ## 0.28.3 - Workspace ticket QA
 
 - Assign browser cases to tickets and check applicable scenarios before publishing edits.

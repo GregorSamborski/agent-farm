@@ -677,7 +677,7 @@ def generate(b, instruction, data, plan=False):
 
 
 def last_action(plan,answer):
-    labels={"compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
+    labels={"qa_scope":"Checked ticket coverage","compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
         "assess":"Assessed stage","inspect":"Inspected source","review":"Reviewed changes",
         "patch":"Proposed edits","lines":"Proposed line edits","ws_read":"Selected source",
         "ws_edit":"Proposed edits","ws_lines":"Proposed line edits","choose":"Compared reports","independent":"Checked dependencies",
@@ -726,6 +726,9 @@ def _generate(b, instruction, data, plan=False):
     if plan in ("guard_review","appeal","ruling","coverage"):
         from review_guard import SCHEMAS
         args["format"]=SCHEMAS[plan].model_json_schema()
+    if plan=="qa_scope":
+        from qa_scope import Mapping
+        args["format"]=Mapping.model_json_schema()
     if plan=="compare":
         from experiments import Choice
         args["format"]=Choice.model_json_schema()
