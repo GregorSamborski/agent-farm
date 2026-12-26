@@ -1,5 +1,7 @@
 # Agent Farm
 
+![Sztygar & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/sztygar-and-the-miners.webp)
+
 **Your own local team of AI developers, reviewers and project managers.**
 
 Agent Farm is a self-hosted platform for experimenting with autonomous
