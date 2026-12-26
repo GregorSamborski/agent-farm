@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.8 - Workspace QA Planner, Generator and Healer
+
+- Inspect the accepted page in offline Chromium and derive an evidence plan from ticket criteria. Cache observations within the job. Use HTML when the probe is unavailable.
+- Feed observed controls and objectives to scenario generation. Keep discovery out of acceptance evidence.
+- Apply bounded interaction and timing repairs during ticket checks as well as final QA. Protect saved regressions, assertion targets and values. Recheck revised cases against the base commit.
+
 ## 0.28.7 - Workspace loop detection
 
 - Compare failed edits, repeated errors and alternating failures per ticket. Keep compact checkpoint history and reuse unchanged source excerpts.

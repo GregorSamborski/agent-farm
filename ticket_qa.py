@@ -189,6 +189,9 @@ def stage(b,state,t,cases,bundle,entry,progress,comparison=None):
     if not cases:
         t["ticket_qa"] = dict(status="UNVERIFIED",detail="No assigned browser scenario")
         return report,[]
+    import qa_pipeline
+    report=qa_pipeline.heal(b,state,cases,report,bundle,entry,progress,scoped=True)
+    validate(state,cases,bundle,entry)
     specialists.confirm(b,state,cases,report,bundle,entry,progress)
     if comparison:comparison.compare(state,t,cases,report,prior)
     local = dict(qa_cases=cases,log=state["log"])
@@ -224,6 +227,8 @@ def prepare(b,state,t,number,suite,bundle,entry,progress):
     data = dict(task=t["task"],acceptance=t["check"],ticket=number,
                 html=base64.b64decode(bundle[entry]["data"]).decode(errors="replace")[:6000],
                 startLives=sorted(ctx[1]),invalid=[dict(case=c,reason=p) for c,p in bad[:6]])
+    if state.get("qa_blueprint"):
+        data["baseline_controls"]=state["qa_blueprint"].get("visible",[])
     if assigned and not bad:
         data["partial_cases"]=assigned
         data["instruction"]="Cover missing acceptance criteria with a different assertion."

@@ -3,6 +3,7 @@ from typing import Literal
 import difflib
 import edit_context as ec
 import qa_scope
+import qa_pipeline
 import qa_baseline
 import loop_guard as guard
 import visual_qa
@@ -612,6 +613,8 @@ def _pass(key,b,attempt,state):
                 root,info,_=baseline(db,b.workspace,head)
                 initial=source_view(root,[])
                 initial["tree"]=inventory(root,info,b.prompt)
+                discovery=web_bundle(root) if initial.get("entry") else {}
+                discovery.pop(auto.PLAN,None)
             visual_qa.reset(state)
             if state.get("architecture"):initial["advisory_architecture"]=state["architecture"]
             initial["acceptance"]=[dict(ticket=i,task=x["task"],check=x["check"]) for i,x in enumerate(tickets,1)]
@@ -621,7 +624,8 @@ def _pass(key,b,attempt,state):
                 initial["previous_cases"]=state.get("qa_cases",[])
                 initial["instruction"]="Address missing evidence. Retain all original goals and avoid duplicate cases. For previously unverified goals preserve the exact case name."
             existing=state.get("qa_cases",[]) if resume else []
-            suite=auto.create(b,state,progress,root,initial)
+            suite=qa_pipeline.generate(b,state,progress,root,initial,discovery,head)
+            del discovery
             if resume:
                 names={case["name"] for case in suite+state.get("qa_skipped",[])}
                 for old in initial["unverified"]:
@@ -908,11 +912,9 @@ def _pass(key,b,attempt,state):
                                         t["ticket_qa"]=dict(status="UNVERIFIED",detail="No assigned browser scenario")
                                 report=auto.run_browser(bundle,b.game,entry,suite if last else None,progress)
                             if suite is not None and last:
-                                report=qa_guard.recheck_timing(b,state,suite,report,bundle,entry,progress)
+                                report=qa_pipeline.heal(b,state,suite,report,bundle,entry,progress)
                                 rows=report.get("qa_results") or []
-                                if any(qa_guard.invalid(x) for x in rows) and not report["issues"]:
-                                    report=qa_guard.repair(b,state,suite,report,bundle,entry,progress)
-                                elif b.autonomy and suite and not report["issues"] and not any(x.get("status")=="FAIL" for x in rows) and (
+                                if b.autonomy and suite and not report["issues"] and not any(qa_guard.invalid(x) or x.get("status")=="FAIL" for x in rows) and (
                                         len(rows)<len(suite) or any(x.get("status")=="UNVERIFIED" for x in rows)):
                                     progress("QA · repeating incomplete checks on fresh pages")
                                     report=auto.run_browser(bundle,b.game,entry,suite,progress)
