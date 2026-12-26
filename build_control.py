@@ -17,6 +17,7 @@ def finish_stop(db, row):
     state = dict(row.result or json.loads(row.text))
     for key in ("activity","draft","pending","next_team","restart_id"):
         state.pop(key,None)
+    state.get("workspace_checkpoint",{}).pop("candidate",None)
     import farm_stats
     farm_stats.save(db,row.id,row.created,state)
     import workspace_queue

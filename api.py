@@ -99,7 +99,7 @@ import build_control
 build_control.mount(app)
 import farm_workspace
 farm_workspace.mount(app)
-app.version = "0.28.9"
+app.version = "0.29.0"
 
 @app.get("/statistics")
 def statistics_page():

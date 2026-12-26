@@ -6,6 +6,7 @@ import qa_scope
 import qa_pipeline
 import qa_baseline
 import loop_guard as guard
+import workspace_checkpoint as checkpoint
 import visual_qa
 import project_memory
 import recovery, delegation, workspace_tasks as wt
@@ -515,11 +516,13 @@ def _pass(key,b,attempt,state):
     recovered=state.pop("_worker_resume",False)
     start=time.monotonic()
     head=state["workspace_head"]
+    repairs=b.repairs
     restart_ready=False
     prevent_retry=False
     def progress(label,actor="",role="Worker"):
         state["log"].append(label)
         state["seconds"]=round(time.monotonic()-start,1)
+        checkpoint.stamp(state,head,state["seconds"],repairs,label)
         if state["seconds"]>=60*b.minutes:
             raise TimeoutError("Time budget exhausted")
         state["activity"]=dict(label=label,actor=actor or "Workspace",role=role,since=time.time())
@@ -532,6 +535,12 @@ def _pass(key,b,attempt,state):
         import automatic_qa as auto
         import ticket_qa as tq
         import adaptive,qa_guard,specialists,evolution,experiments,review_guard
+        elapsed=0
+        if recovered:
+            elapsed,repairs=checkpoint.resume(state,head,b.repairs)
+            start-=elapsed
+        else:
+            state.pop("workspace_checkpoint",None)
         pool=list(dict.fromkeys(m for m in (b.model,b.alternate,b.third) if m))
         if b.specialize and not resume:
             team=pool+[b.manager,b.reviewer,b.qa_model,b.architect,b.diagnostician]
@@ -542,7 +551,7 @@ def _pass(key,b,attempt,state):
         if resume:
             import workspace_restart
             tickets=state["tickets"]
-            state.update(started=int(time.time()),issues=[],seconds=0)
+            state.update(started=int(time.time()-elapsed),issues=[],seconds=elapsed)
             for k in ("pause_reason","failure_trace"):state.pop(k,None)
             if recovered:
                 progress("Restored workspace checkpoint after worker interruption")
@@ -652,7 +661,6 @@ def _pass(key,b,attempt,state):
                 return original_entry,files
 
         comparison=None
-        repairs=b.repairs
         for number,t in evolution.queue(tickets):
             if t["status"]=="done":continue
             state.pop("restart_guidance",None)
@@ -673,6 +681,7 @@ def _pass(key,b,attempt,state):
                         baseline(db,b.workspace,head)
                 t["status"]="done"
                 state["completed"].append(t["task"])
+                progress("Saved read-only stage")
                 continue
             feedback=[]
             delegate=b.autonomy and b.delegation
@@ -687,7 +696,8 @@ def _pass(key,b,attempt,state):
             models=list(dict.fromkeys(m for m in (t["owner"],b.model,b.alternate,b.third) if m))
             while True:
                 actor=t["owner"] if replay else models[min((t["tries"]//2),len(models)-1)]
-                fresh=not replay
+                restoring="candidate" in state.get("workspace_checkpoint",{})
+                fresh=not replay and not restoring
                 eligible=qa_guard.available(state,pool)
                 if fresh and not eligible:
                     prevent_retry=True
@@ -705,10 +715,11 @@ def _pass(key,b,attempt,state):
                     actor=next_actor or actor
                 if fresh and actor in pool and actor not in eligible:actor=eligible[0]
                 forced=t.get("loop_next")
-                if forced in eligible:
+                if forced in eligible and not restoring:
                     actor=forced
                     used.add(actor)
                     state["log"].append("Loop guard · selected "+actor)
+                if restoring:actor=t["owner"]
                 next_actor=None
                 writer=b.model_copy(update={"model":actor,"_think_slot":d.slot("Developer",actor,b)})
                 repair=t.get("total_tries",0)>0
@@ -728,7 +739,8 @@ def _pass(key,b,attempt,state):
                 elapsed_write=None
                 qa_only=False
                 score_failure=True
-                t.update(owner=actor,tries=t["tries"]+1,total_tries=t.get("total_tries",0)+1)
+                if not restoring:
+                    t.update(owner=actor,tries=t["tries"]+1,total_tries=t.get("total_tries",0)+1)
                 progress("Reading workspace tree",actor,"Developer")
                 with tempfile.TemporaryDirectory(dir=ws.ROOT,prefix=".stage-") as tmp:
                     stage=Path(tmp)/"candidate"
@@ -783,7 +795,11 @@ def _pass(key,b,attempt,state):
                     payload["entry"]=current["entry"]
                     payload["html"]=current.get("html")
                     try:
-                        if replay:
+                        if restoring:
+                            import sys
+                            progress("Restoring pending edits · rechecking from accepted commit")
+                            reads,patch,snippets,outputs,diff=checkpoint.rebuild(state,stage,sys.modules[__name__],b.lock_html)
+                        elif replay:
                             reads,patch,snippets=replay
                             replay=None
                             progress("Rechecking same patch after diagnosis")
@@ -844,6 +860,7 @@ def _pass(key,b,attempt,state):
                                 outputs,diff=edit_files(stage,reads,patch,b.lock_html)
                             snippets=payload["snippets"]
                         elapsed_write=trial_seconds if trial_seconds is not None else time.monotonic()-started_write
+                        checkpoint.save(state,head,number,t,actor,patch,reads,isinstance(patch,RangePatch),diff)
                         progress("Checking candidate")
                         metrics=adaptive.delta(state,actor,counters.get(actor,{}))
                         if trial_seconds is not None and len({v["model"] for v in state["experiments"][-1]["variants"]})==1:
@@ -1042,6 +1059,7 @@ def _pass(key,b,attempt,state):
                             ws.tree(stage)
                             outputs.update({auto.PLAN:"",auto.REPORT:""})
                     except (ValueError,SyntaxError,IsADirectoryError,FileExistsError,NotADirectoryError) as exc:
+                        checkpoint.discard(state)
                         if elapsed_write is None and fresh and str(exc).startswith("Empty model response from "+actor+" during ws_"):
                             remaining=qa_guard.empty(state,actor,pool)
                             if not remaining:
@@ -1137,7 +1155,9 @@ def _pass(key,b,attempt,state):
                         t.pop("loop_next",None)
                         t.update(status="done",commit=head,paths=[path for path in outputs if path!=memory_name],memory_file=memory_name)
                         state.update(image=report.get("image",""),after=report.get("after",""))
+                        checkpoint.discard(state)
                         state["workspace_head"]=head
+                        checkpoint.stamp(state,head,round(time.monotonic()-start,1),repairs,"Committed")
                         state["commits"].append(dict(id=head,paths=list(outputs),checks=qa))
                         state["completed"].append(t["task"])
                         if b.specialize and t.get("failure_category"):
@@ -1152,6 +1172,7 @@ def _pass(key,b,attempt,state):
                         db.execute(j.tasks.update().where(j.c.id==key).values(result=state))
                     break
         state.update(passed=True,seconds=round(time.monotonic()-start,1))
+        checkpoint.stamp(state,head,state["seconds"],repairs,"Done")
         state.pop("activity",None)
         return dict(status="done",result=state,error=None),False
     except Exception as exc:

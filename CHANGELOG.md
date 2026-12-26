@@ -2,6 +2,11 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.0 - Durable workspace checkpoints
+
+- Persist the pending patch, read coordinates, elapsed worker time and remaining repairs in the existing job record. Verify the saved base and replay in a fresh stage before running checks again.
+- Preserve time across worker redelivery. A configured automatic restart is a new pass. Force stop discards pending edits. No database migration.
+
 ## 0.28.9 - Virtual browser time
 
 - Rebuild browser, worker, api and scheduler. Scenarios with advance install a fresh Playwright clock before navigation. Other cases retain real time.
