@@ -1021,10 +1021,10 @@ request('/developer/models').then(v=>{
  if(v.external.length){
   const warning=document.createElement('small');
   warning.style.color='#ffcc87';
-  warning.textContent='External roles may send prompts, source, logs and screenshots to a paid provider, including retries and follow-up tasks.';
+  warning.textContent='Gemini and other external roles may send prompts, source, logs and screenshots to a paid provider, including retries and follow-up tasks.';
   $('model').after(warning);
   if(!v.models.length)$('model').add(new Option('Choose a model',''));
  }
- for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+ for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('gemini-api::')?'Google Gemini · '+m.slice(12):m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
 loadWorkspaces().catch(error);refresh();setInterval(refresh,3000)
 </script></html>"""
