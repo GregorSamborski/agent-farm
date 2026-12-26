@@ -1257,7 +1257,7 @@ def build_configured(key,text,attempt):
         available=[m for m in installed_models() + external_models.models() if not m.endswith(":cloud") and not m.endswith("-cloud")]
         if b.diagnostician not in available:
             raise ValueError("Diagnostic model unavailable")
-        choices=[m for m in available if m!=b.model]
+        choices=[m for m in available if m!=b.model and (m in local or m in developers)]
         data=dict(goal=b.prompt,remaining=r.get("remaining",[]),error=outcome.get("error") or stop,
             issues=r.get("issues",[])[:4],history=r.get("failed_history",[])[-5:],
             logs=[line[:300] for line in r["log"][-14:]],last_review=r.get("reviews",[])[-1:],
@@ -1294,7 +1294,7 @@ def build_configured(key,text,attempt):
         for role in ("manager","reviewer"):
             if getattr(b,role):
                 pick=getattr(d,role)
-                updates[role]=pick if pick in available else getattr(b,role)
+                updates[role]=pick if pick in local else getattr(b,role)
                 if updates[role] not in available:
                     raise ValueError("Role unavailable: "+role)
         if r.get("files") and not resume_problem(r):
