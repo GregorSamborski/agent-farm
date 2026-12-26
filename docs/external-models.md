@@ -1,6 +1,17 @@
 # External models in Developer
 
-Build roles can use OpenRouter Free, Free.ai, Anthropic Claude, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+Build roles can use OpenRouter Free, Free.ai, Anthropic Claude, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat and benchmarks stay local.
+
+## Models panel
+
+1. After setup, add a private management password as `FARM_MODEL_KEY` in the host .env. Pick a different value from every provider key. For external discovery, add the provider API key below. You may leave its model list empty.
+2. Drain active jobs and run `docker compose up -d --build api worker`. Both services must use the same release. The API creates the provider_catalogs table at startup.
+3. Open **Models**, enter the management password and choose a source. Provider API keys stay on the worker. Use a private connection and give build access only to trusted users.
+4. For Ollama choose **Load catalog**, search for a family, open **View tags** and click **Pull** next to the exact version. This downloads weights to disk. The list comes from the public Ollama library pages. If they change or are unreachable, type the local tag manually and use **Pull model**.
+5. For Anthropic, Google, Free.ai or OpenAI/custom choose **Fetch models**. The worker lists IDs when it becomes available. Search and click **Enable** to make a model available to all Developer users. Return to Developer to assign roles. Discovery does not run inference. Some listed models may lack chat, vision or structured output support.
+6. **Disable** removes a saved selection. IDs pinned in .env must be removed there. Saved selections survive restarts in the database. Drain jobs and disable saved models before changing an endpoint or account. The generic provider slot uses one base URL at a time.
+
+OpenRouter Free has one automatic route. Configure it below. Zero Budget enforcement hides paid models from Developer and blocks fetching or enabling paid catalogs. A busy worker can delay discovery. If refresh fails the previous catalog remains available. When listing is unsupported, use the manual model variables below.
 
 ## Zero Budget · 0 paid tokens
 
