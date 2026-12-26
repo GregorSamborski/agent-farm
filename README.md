@@ -92,7 +92,8 @@ running it outside the test environment.
 
 ### Quick start
 
-Clone the repository and enter its directory.
+Clone the repository and enter its directory. Run the installer before
+creating any configuration files. It stops if `.env` already exists.
 
 ```bash
 bash setup.sh
@@ -112,6 +113,10 @@ The NVIDIA configuration has not yet been hardware-tested.
 
 The installer generates a database password, downloads the selected
 model, builds the containers and runs the unit tests.
+
+After installation, use [.env.example](.env.example) as a reference.
+Add optional settings to the generated `.env` and keep its database password.
+See [external models and Zero Budget](docs/external-models.md) for provider setup.
 
 The first installation requires internet access.
 
