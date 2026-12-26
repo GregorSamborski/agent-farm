@@ -516,6 +516,7 @@ def _pass(key,b,attempt,state):
 
     try:
         import automatic_qa as auto
+        import ticket_qa as tq
         import adaptive,qa_guard,specialists,evolution,experiments,review_guard
         pool=list(dict.fromkeys(m for m in (b.model,b.alternate,b.third) if m))
         if b.specialize and not resume:
@@ -584,7 +585,7 @@ def _pass(key,b,attempt,state):
             import visual_qa
             visual_qa.reset(state)
             if state.get("architecture"):initial["advisory_architecture"]=state["architecture"]
-            initial["acceptance"]=[dict(task=x["task"],check=x["check"]) for x in tickets]
+            initial["acceptance"]=[dict(ticket=i,task=x["task"],check=x["check"]) for i,x in enumerate(tickets,1)]
             if resume:
                 initial["restart"]=state["worker_recoveries"][-1] if recovered else state["restart_history"][-1]
                 initial["unverified"]=state.get("qa_skipped",[])
@@ -601,6 +602,8 @@ def _pass(key,b,attempt,state):
                 k=state.get("qa_previous",0)
                 suite[:]=auto.merge_cases(suite[:k],existing+suite[k:])
                 state["log"].append(f"QA after restart · {len(suite)} unique scenarios · {len(auto.batches(suite))} batches")
+        if suite is not None:
+            tq.bind(state,suite,tickets)
         state["worker_suite_ready"]=suite is not None
         repairs=b.repairs
         for number,t in evolution.queue(tickets):
@@ -796,6 +799,10 @@ def _pass(key,b,attempt,state):
                         evidence_files={**view["files"],**outputs}
                         errors=[]
                         last=number==len(tickets)
+                        qa_errors=[]
+                        state.pop("qa_owner",None)
+                        state.pop("qa_invalid",None)
+                        scoped=tq.select(state,suite,t) if suite is not None else []
                         if suite is not None and {auto.PLAN,auto.REPORT}.intersection(outputs):
                             raise ValueError("QA files are managed by the worker")
                         if suite is not None and last and not entry:
@@ -804,7 +811,7 @@ def _pass(key,b,attempt,state):
                         created=creation_paths(t,stage)
                         report={}
                         verified=structure_check(t,stage,outputs)
-                        if entry and verified and number<len(tickets):
+                        if entry and verified and number<len(tickets) and not scoped:
                             qa+=" · Chromium deferred for scaffold"
                         elif entry:
                             progress("Testing "+entry+" in offline Chromium")
@@ -812,7 +819,20 @@ def _pass(key,b,attempt,state):
                             if suite is not None:bundle.pop(auto.PLAN,None)
                             if suite is not None and last:
                                 auto.recover_skipped(b,state,suite,bundle,entry,progress)
-                            report=auto.run_browser(bundle,b.game,entry,suite if last else None,progress)
+                            if suite is not None and not verified:
+                                scoped=tq.prepare(b,state,t,number,suite,bundle,entry,progress)
+                            if suite is not None and not last:
+                                progress(f"Ticket {number} · {len(scoped)} assigned browser checks","Chromium","QA")
+                                report,qa_errors=tq.stage(b,state,t,scoped,bundle,entry,progress)
+                                errors.extend(qa_errors)
+                                view["qa_results"]=t["ticket_qa"].get("results",[]) if "ticket_qa" in t else []
+                                qa+=f" · ticket QA {len(scoped)} cases" if scoped else " · browser coverage UNVERIFIED (startup only)"
+                            else:
+                                if suite is not None:
+                                    tq.validate(state,suite,bundle,entry)
+                                    if not scoped and not verified:
+                                        t["ticket_qa"]=dict(status="UNVERIFIED",detail="No assigned browser scenario")
+                                report=auto.run_browser(bundle,b.game,entry,suite if last else None,progress)
                             if suite is not None and last:
                                 report=qa_guard.recheck_timing(b,state,suite,report,bundle,entry,progress)
                                 rows=report.get("qa_results") or []
@@ -827,6 +847,8 @@ def _pass(key,b,attempt,state):
                                 rechecks=state.get("qa_rechecks",[])[recheck_start:]
                                 if b.qa_model:t["reproductions"]=rechecks
                                 qa_errors=auto.results(state,report)
+                                tq.validate(state,suite,bundle,entry)
+                                tq.classify(b,state,t,suite,report,progress,True)
                                 errors.extend(qa_errors)
                                 if b.evidence_review and not errors and not report["issues"]:
                                     weak=review_guard.audit(b,state,progress)
@@ -915,17 +937,21 @@ def _pass(key,b,attempt,state):
                                     state["reviews"][-1]["overturned"]=True
                             if decision.action!="accept" or block:
                                 errors.append(block or decision.reason)
+                        if (suite is not None and entry and not verified and not scoped and not errors
+                                and not (b.reviewer or b.manager or (last and b.diagnostician))):
+                            tq.block(state,"no ticket scenario or independent review available")
                         if last and b.diagnostician and not errors:
                             try:
                                 verdict=auto.final(b,state,stage,view,progress)
                             except ValueError as exc:
                                 raise InterruptedError("Final review incomplete: "+str(exc)[:240])
                             if verdict.decision=="unsure":
+                                prevent_retry=True
                                 raise InterruptedError("Final review: "+verdict.reason)
                             if verdict.decision=="repair":
                                 errors.append("Final review: "+verdict.reason)
                         if errors:
-                            qa_only=bool(b.qa_model and last and suite is not None and entry and
+                            qa_only=bool(b.qa_model and suite is not None and entry and
                                 errors==[x for x in qa_errors if x.startswith("FAIL ")])
                             score_failure=True
                             raise ValueError(" | ".join(errors))
@@ -1028,7 +1054,7 @@ def _pass(key,b,attempt,state):
         reason=recovery.clean(exc.detail if isinstance(exc,HTTPException) else exc)[:500]
         if b.autonomy and not isinstance(exc,InterruptedError):
             state["failure_trace"]=recovery.clip(recovery.trace(exc),24000)
-        if isinstance(exc,adaptive.BudgetError):prevent_retry=True
+        if isinstance(exc,(adaptive.BudgetError,tq.Blocked)):prevent_retry=True
         if isinstance(exc,(httpx.HTTPError,OSError)) and not isinstance(exc,InterruptedError):
             reason="Infrastructure or timeout · "+type(exc).__name__+" · "+reason or type(exc).__name__
         state["log"].append("Stopped · "+reason)

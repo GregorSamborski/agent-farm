@@ -33,7 +33,7 @@ def design(b,state,progress,root,tree):
 def confirm(b,state,suite,report,bundle,entry,progress):
     import automatic_qa as qa
     rows=report.get("qa_results") or []
-    if not b.qa_model or report.get("issues"):return
+    if (not b.qa_model and not getattr(b,"workspace",None)) or report.get("issues"):return
     ids=[i for i,r in enumerate(rows[:len(suite)]) if r.get("status")=="FAIL"]
     if not ids:return
     progress("QA · reproducing failed scenarios on fresh pages","Chromium","QA")

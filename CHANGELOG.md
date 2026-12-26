@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.3 - Workspace ticket QA
+
+- Assign browser cases to tickets and check applicable scenarios before publishing edits.
+- Flag hidden restart controls, conflicting reset values and weak canvas evidence.
+- Suspend ambiguous QA failures without developer penalties. Keep final regression checks.
+
 ## 0.28.2 - Workspace worker recovery
 
 - Recover saved workspace tickets and accepted commits after worker redelivery. Keep restart counts, QA history and model statistics. Pause on conflicting or dirty work trees.
