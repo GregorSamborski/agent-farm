@@ -1,4 +1,5 @@
-"""Opt-in Chat Completions transport for explicitly selected build roles."""
+"""Opt-in model transport for explicitly selected build roles."""
+import json
 import os
 import re
 from urllib.parse import urlsplit
@@ -6,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 PREFIX = "external:"
+CLAUDE = "claude-api::"
 GEMINI = "gemini-api::"
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT = "https://api.openai.com/v1"
@@ -25,6 +27,7 @@ def models(zero=False):
     if zero or enforced():
         return free
     return (free + _configured(PREFIX, "FARM_EXTERNAL_MODELS")
+            + _configured(CLAUDE, "FARM_CLAUDE_MODELS")
             + _configured(GEMINI, "FARM_GEMINI_MODELS")
             + _configured(FREEAI, "FARM_FREEAI_MODELS"))
 
@@ -37,7 +40,7 @@ def _configured(prefix, setting):
 
 
 def external(model):
-    return bool(model and model.startswith((PREFIX, GEMINI, FREEAI, ROUTER)))
+    return bool(model and model.startswith((PREFIX, GEMINI, FREEAI, ROUTER, CLAUDE)))
 
 
 def chat(args, timeout, zero=False):
@@ -48,6 +51,8 @@ def chat(args, timeout, zero=False):
         raise RuntimeError("External model is disabled or no longer configured")
     if model == FREE:
         prefix, setting, base = ROUTER, "FARM_OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"
+    elif model.startswith(CLAUDE):
+        prefix, setting, base = CLAUDE, "FARM_CLAUDE_API_KEY", "https://api.anthropic.com/v1"
     elif model.startswith(FREEAI):
         prefix, setting, base = FREEAI, "FARM_FREEAI_API_KEY", "https://api.free.ai/v1"
     elif model.startswith(GEMINI):
@@ -74,6 +79,10 @@ def chat(args, timeout, zero=False):
             parts = [{"type": "text", "text": message["content"]}]
             for image in images:
                 mime = "jpeg" if image.startswith("/9j/") else "png"
+                if prefix == CLAUDE:
+                    parts.append({"type": "image", "source": {"type": "base64",
+                                  "media_type": "image/" + mime, "data": image}})
+                    continue
                 parts.append({"type": "image_url", "image_url": {
                     "url": f"data:image/{mime};base64,{image}"}})
             message["content"] = parts
@@ -82,13 +91,28 @@ def chat(args, timeout, zero=False):
     if model == FREE:
         body["provider"] = {"require_parameters": True,
                             "max_price": {"prompt": 0, "completion": 0, "request": 0}}
-    if isinstance(args.get("format"), dict):
+    headers = {"Authorization": "Bearer " + key}
+    endpoint = base + "/chat/completions"
+    structured = isinstance(args.get("format"), dict)
+    if prefix == CLAUDE:
+        endpoint = base + "/messages"
+        headers["anthropic-version"] = "2026-10-21"
+        system = [m["content"] for m in messages if m["role"] == "system"]
+        if system:
+            body["system"] = "\n\n".join(system)
+        body["messages"] = [m for m in messages if m["role"] != "system"]
+        if structured:
+            # Capture one schema-shaped reply. No tool is executed.
+            body["tools"] = [{"name": "farm_reply", "description": "Submit the final answer.",
+                              "input_schema": args["format"]}]
+            body["tool_choice"] = {"type": "tool", "name": "farm_reply",
+                                   "disable_parallel_tool_use": True}
+    elif structured:
         body["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "farm_reply", "schema": args["format"]}}
     # Never propagate provider error bodies or an authenticated request to task logs.
     try:
-        response = httpx.post(base + "/chat/completions", json=body,
-                              headers={"Authorization": "Bearer " + key},
+        response = httpx.post(endpoint, json=body, headers=headers,
                               timeout=timeout, trust_env=False, follow_redirects=False)
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         raise RuntimeError("External model connection failed") from None
@@ -96,16 +120,34 @@ def chat(args, timeout, zero=False):
         raise RuntimeError(f"External model HTTP {response.status_code}")
     try:
         data = response.json()
-        choice = data["choices"][0]
-        limited = choice.get("finish_reason") == "length"
-        content = choice["message"].get("content")
+        if prefix == CLAUDE:
+            limited = data.get("stop_reason") == "max_tokens"
+            content = ""
+            if not limited:
+                content = _claude_content(data, structured)
+        else:
+            choice = data["choices"][0]
+            limited = choice.get("finish_reason") == "length"
+            content = choice["message"].get("content")
         if not limited and (not isinstance(content, str) or not content.strip()):
             raise ValueError
         usage = data.get("usage") or {}
         result = dict(message={"content": "" if limited else content},
                       done_reason="length" if limited else "stop",
-                      prompt_eval_count=usage.get("prompt_tokens", 0),
-                      eval_count=usage.get("completion_tokens", 0))
+                      prompt_eval_count=usage.get("input_tokens" if prefix == CLAUDE else "prompt_tokens", 0),
+                      eval_count=usage.get("output_tokens" if prefix == CLAUDE else "completion_tokens", 0))
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         raise RuntimeError("Invalid or empty external model reply") from None
     return httpx.Response(200, json=result, request=httpx.Request("POST", "https://external.invalid"))
+
+
+def _claude_content(data, structured):
+    if data.get("stop_reason") == "refusal":
+        raise ValueError
+    if not structured:
+        return "".join(b["text"] for b in data["content"] if b["type"] == "text")
+    calls = [b for b in data["content"] if b["type"] == "tool_use"]
+    if (len(calls) != 1 or calls[0]["name"] != "farm_reply"
+            or not isinstance(calls[0]["input"], dict)):
+        raise ValueError
+    return json.dumps(calls[0]["input"], ensure_ascii=False)
