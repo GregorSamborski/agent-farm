@@ -7,7 +7,7 @@ small,p,th{color:#aac0ca;font-size:13px;font-weight:400}button,select{background
 section,.metric{border:1px solid #2e4048;border-radius:14px;background:#1a252b;padding:20px;margin-top:18px;overflow:auto}
 .metric{flex:1;min-width:175px}.metric b{display:block;color:#86edbe;font-size:24px}
 table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:10px;border-bottom:1px solid #304049}th:first-child,td:first-child{text-align:left}td:first-child{font-weight:600}tr:hover td{background:#21343b}td.score{color:#86edbe;font-weight:bold}td.alert,#error{color:#ffaaa0}section p{margin-top:12px}summary{cursor:pointer;color:#86edbe}canvas{width:100%;height:230px;display:block}details{margin:16px 0}
-</style><main><header><div><h1>Model statistics</h1><p>Workspace builds · completed, paused and failed runs</p></div>
+</style><main><header><div><h1>Model statistics</h1><p>Developer measurements · workspace model rankings</p></div>
 <nav><select id="days" aria-label="Period"><option value="0">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><button id="refresh">Refresh</button></nav></header>
 <p id="error" role="alert"></p><div id="body"></div></main>
 <script>
@@ -19,9 +19,23 @@ function table(name,cols,rows,foot){
  for(const row of rows){let tr=add(t,'tr');row.forEach((v,i)=>add(tr,'td',fmt(v),cols[i]==='Points'?'score':cols[i]==='Reason'?'alert':''))}
  if(!rows.length)add(s,'p','No observations in this period.');if(foot)add(s,'p',foot);return s
 }
+function measurements(m){
+ const sec=ms=>ms==null?null:+(ms/1000).toFixed(2);
+ const tokens=(r,k)=>r.token_samples?r[k]:null;
+ const duration=(r,k)=>r[k+'_samples']?sec(r[k+'_ns']/1e6):null;
+ table('Builds by worker version',['Version','Type','Runs','Passed','Paused','Median s','Calls','Input tokens','Output tokens'],
+   m.versions.map(r=>[r.version,r.kind,r.runs,r.passed,r.paused,sec(r.wall_ms),r.calls,tokens(r,'input'),tokens(r,'output')]),
+   'Medians use passed builds only. Compare similar tasks and teams. Token totals can be partial. Older builds have no measurements.');
+ let box=add(root,'details');add(box,'summary','Recent measurements · '+m.recent.length);
+ box.append(table('Last 30 measured builds',['Started','Run / attempt','Version','Type','Result','Wall s','Calls','HTTP errors','Calls with tokens','Input','Output','Request s','Load s','Generation s'],
+   m.recent.map(r=>[new Date(r.started*1000).toLocaleString(),r.task.slice(0,8)+' / '+r.attempt,r.version,r.kind,r.passed?'passed':r.status,
+   sec(r.wall_ms),r.calls,r.errors,r.token_samples,tokens(r,'input'),tokens(r,'output'),sec(r.request_ms),duration(r,'load'),duration(r,'eval')]),
+   'Wall time excludes queueing. Request times overlap during parallel work and include loading and generation when reported.'));
+}
 function draw(d){
  root.replaceChildren();let b=d.board,a=b.filter(x=>x.tries),row=add(root,'div',null,'row');
- for(let [label,val] of [['Runs',d.count],['Scored attempts',b.reduce((n,x)=>n+x.tries,0)],['Accepted edits',b.reduce((n,x)=>n+x.wins,0)],['Rejected edits · min',Math.round(b.reduce((n,x)=>n+x.wasted,0)/60)]]){let box=add(row,'div',null,'metric');add(box,'small',label);add(box,'b',fmt(val))}
+ for(let [label,val] of [['Workspace runs',d.count],['Scored attempts',b.reduce((n,x)=>n+x.tries,0)],['Accepted edits',b.reduce((n,x)=>n+x.wins,0)],['Rejected edits · min',Math.round(b.reduce((n,x)=>n+x.wasted,0)/60)]]){let box=add(row,'div',null,'metric');add(box,'small',label);add(box,'b',fmt(val))}
+ if(d.measurements)measurements(d.measurements);
  table('Developer ranking',['Model','Points','Accepted','First try','Rescues','s / accepted','Rejected s','Tokens / accepted','A/B wins','A/B committed'],b.filter(x=>x.tries||x.duel!=='0/0'||d.suspensions.some(v=>v.model===x.model)).map(x=>[x.model,x.tries?x.score:'Unrated',x.wins+'/'+x.tries,x.first,x.rescue,x.delivery,x.wasted,x.tokens,x.duel,x.merged]),'Time and tokens include rejected scored edits. Seconds measure preparation including model loading, excluding later QA and review. Token costs use metered attempts only. A/B counts selected variants separately from committed winners.');
  let note=add(root,'details');add(note,'summary','How ranking works');add(note,'p','Weights: success 40%, first try 20%, time per accepted edit 20%, token cost 10%, A/B 5%, successful generation speed 5%. Rescue bonus up to 3 points. New developers start at 40. Older results lose half their weight every 30 days. Counts are unweighted. Routing uses all periods, current attempts and optional task specialisation. Earlier builds may lack token costs or first-try flags. Deleting a project keeps model performance totals and run IDs.');
  if(a.length&&d.trend.length){

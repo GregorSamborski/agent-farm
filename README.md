@@ -15,6 +15,27 @@ Sometimes they even agree with each other.
 
 No paid AI API is required for local inference.
 
+## Compare build performance
+
+Open **Statistics → Builds by worker version** to compare Developer and Workspace
+runs separately. Expand **Recent measurements** for the last 30 runs in the
+selected period. Use the same task, starting revision, models and settings.
+Each group shows medians for passed runs. Pauses and failures count toward runs.
+Version means the Agent Farm release in the executing worker, not the project
+revision. Rebuild API and worker together after upgrading.
+
+Measurement is on by default. Set `FARM_MEASUREMENTS=0` in .env and recreate
+the worker to stop recording. Existing measurements stay in PostgreSQL even
+after project deletion. They contain task ID, attempt, timestamp, worker version,
+build type, outcome and counters. No prompts, code or responses are archived
+by this feature. Older builds are not relabeled.
+
+Wall time covers one returned build attempt, excluding the queue. Hard stops
+and crashes without an outcome leave no sample. Model calls include retries
+through the Developer chat transport. Request seconds can overlap. Load and
+generation times require provider telemetry. Token totals include reported
+counts only. No extra inference calls are made.
+
 ## Documentation
 
 Start with [installation](#installation) and [your first project](#run-your-first-project).

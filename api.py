@@ -99,7 +99,8 @@ import build_control
 build_control.mount(app)
 import farm_workspace
 farm_workspace.mount(app)
-app.version = "0.29.8"
+import build_metrics
+app.version = build_metrics.VERSION
 
 @app.get("/statistics")
 def statistics_page():
@@ -111,7 +112,10 @@ def statistics_page():
 def statistics_data(days:int=0):
     import farm_stats
     if days not in (0,7,30):raise HTTPException(422,"Choose 0, 7 or 30 days")
-    return farm_stats.report(engine,days)
+    import jobs
+    report = farm_stats.report(engine,days)
+    report["measurements"] = build_metrics.report(engine,jobs.build_measurements,days)
+    return report
 
 import workspace_queue
 workspace_queue.mount(app)

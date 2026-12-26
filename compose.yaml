@@ -124,6 +124,7 @@ services:
       FARM_CLAUDE_API_KEY: "${FARM_CLAUDE_API_KEY:-}"
       FARM_GEMINI_API_KEY: "${FARM_GEMINI_API_KEY:-}"
       FARM_EXTERNAL_API_KEY: "${FARM_EXTERNAL_API_KEY:-}"
+      FARM_MEASUREMENTS: "${FARM_MEASUREMENTS:-1}"
       AGENT_FARM_MEMORY_DIR: /memory
     volumes:
       - *memory

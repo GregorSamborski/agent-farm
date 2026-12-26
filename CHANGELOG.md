@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.9 - Versioned build measurements
+
+- Compare passed build medians by worker release and build type in Statistics.
+- Inspect recent attempts, durations, model calls, errors and reported tokens.
+- Set FARM_MEASUREMENTS=0 to disable new measurements. Historical rankings remain independent.
+
 ## 0.29.8 - Model catalogs
 
 - Browse Ollama families and tags in Models and pull the selected local model.
