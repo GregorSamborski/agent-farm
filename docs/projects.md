@@ -10,6 +10,8 @@
 
 ## Working with a team
 
+Use [Models](external-models.md#models-panel) to enable providers before assigning roles. Zero Budget limits paid tokens. For a build that keeps inference on the host, select local Ollama models for every role, including backups and the review panel.
+
 Select a model for **Foreman (Sztygar)**, the project manager, to enable additional developers. Choose a reviewer for code review and a final reviewer for failure analysis and final checks. Start with zero automatic restarts. Each restart gets its own time and repair budget.
 
 ### Working from a saved version
@@ -49,14 +51,17 @@ Docker installation use sudoedit for host edits if needed. Inspect with
 - `projects/workspace-<id>/` or `projects/build-<root-task-id>/` contains
   PROJECT.md, ARCHITECTURE.md and DECISIONS.md. Continuations and retries
   share their root when the parent records are available.
-- Edit these six notes manually. At build start the team reads the first
+- Edit these six notes manually. At build start the worker reads the first
   160 characters of each and up to 480 characters of the latest TASKS.md.
   These are advisory hints. Workspace context packing can omit them.
 - Each returned build outcome replaces TASKS.md and writes ``logs/<task>-<attempt>.md``
   with goal excerpt, status and ticket progress. Concurrent completions
   retain independent logs. A killed worker may leave no summary.
 
-Notes go into model requests. Keep secrets out of them. Global notes are
+The worker adds these notes to local model requests and skips automatic
+`farm_history` injection for external roles. Project files, workspace notes
+and earlier outputs may still carry information to an external provider.
+Keep secrets out of all notes. Global notes are
 shared across projects. Logs persist after database cleanup and can be
 removed manually. Storage errors produce worker warnings. No Git sync or
 extra model calls. This complements the existing in-workspace history.
