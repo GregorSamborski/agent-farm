@@ -35,7 +35,7 @@ def tracked_post(state,b,args,timeout):
     response=None
     try:
         import external_models
-        if external_models.external(args["model"]):
+        if external_models.external(args.get("model")):
             response = external_models.chat(args, timeout)
             return response
         import farm_live
