@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.8 - Model catalogs
+
+- Browse Ollama families and tags in Models and pull the selected local model.
+- [Fetch and enable external models](docs/external-models.md#models-panel) with worker credentials. Save selections in the database and retain manual environment settings.
+- Refresh Developer role options when returning from Models.
+
 ## 0.29.7 - Anthropic Claude
 
 - Add [Claude](docs/external-models.md#anthropic-claude) to Developer roles with the Messages API, structured replies, visual inputs and token counts.
