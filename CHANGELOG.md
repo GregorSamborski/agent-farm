@@ -2,6 +2,11 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.6 - Browser baseline comparison
+
+- Compare scoped acceptance checks and final regressions with the locked work commit. Cache verified baseline rows per worker pass, commit, entry, game mode and exact case. Recheck revised tests.
+- Record before and after results in task JSON and TESTS.md. Route confirmed regressions to repair and keep unrelated existing failures in QA triage.
+
 ## 0.28.5 - Worker checkpoint recovery
 
 - Initialize visual QA on every worker path, validate saved suites and clear stale candidate evidence when resuming interrupted edits. Preserve accepted commits and ticket history.

@@ -3,6 +3,7 @@ from typing import Literal
 import difflib
 import edit_context as ec
 import qa_scope
+import qa_baseline
 import visual_qa
 import project_memory
 import recovery, delegation, workspace_tasks as wt
@@ -624,6 +625,18 @@ def _pass(key,b,attempt,state):
                 qa_scope.preflight(b,state,tickets,suite,progress)
             tq.bind(state,suite,tickets)
         state["worker_suite_ready"]=suite is not None
+        def original_snapshot():
+            # Read the accepted tree under the Git/DB guard. Release the lock
+            # before starting Chromium or reporting progress.
+            with j.engine.begin() as db:
+                running(db,key,attempt)
+                original,_,_=baseline(db,b.workspace,head)
+                original_entry=entry_point(original)
+                files=web_bundle(original) if original_entry else {}
+                files.pop(auto.PLAN,None)
+                return original_entry,files
+
+        comparison=None
         repairs=b.repairs
         for number,t in evolution.queue(tickets):
             if t["status"]=="done":continue
@@ -830,6 +843,10 @@ def _pass(key,b,attempt,state):
                         errors=[]
                         last=number==len(tickets)
                         qa_errors=[]
+                        state.pop("qa_comparison",None)
+                        t.pop("qa_comparison",None)
+                        if suite is not None and (comparison is None or comparison.head!=head):
+                            comparison=qa_baseline.Baseline(head,b.game,original_snapshot,progress)
                         state.pop("qa_owner",None)
                         state.pop("qa_invalid",None)
                         scoped=tq.select(state,suite,t) if suite is not None else []
@@ -856,13 +873,14 @@ def _pass(key,b,attempt,state):
                                 scoped=tq.prepare(b,state,t,number,suite,bundle,entry,progress)
                             if suite is not None and not last:
                                 progress(f"Ticket {number} · {len(scoped)} assigned browser checks","Chromium","QA")
-                                report,qa_errors=tq.stage(b,state,t,scoped,bundle,entry,progress)
+                                report,qa_errors=tq.stage(b,state,t,scoped,bundle,entry,progress,comparison)
                                 errors.extend(qa_errors)
                                 view["qa_results"]=t["ticket_qa"].get("results",[]) if "ticket_qa" in t else []
                                 qa+=f" · ticket QA {len(scoped)} cases" if scoped else " · browser coverage UNVERIFIED (startup only)"
                             else:
                                 if suite is not None:
                                     tq.validate(state,suite,bundle,entry)
+                                    prior=comparison.prepare(suite)
                                     if not scoped and not verified:
                                         t["ticket_qa"]=dict(status="UNVERIFIED",detail="No assigned browser scenario")
                                 report=auto.run_browser(bundle,b.game,entry,suite if last else None,progress)
@@ -879,6 +897,7 @@ def _pass(key,b,attempt,state):
                                 specialists.confirm(b,state,suite,report,bundle,entry,progress)
                                 rechecks=state.get("qa_rechecks",[])[recheck_start:]
                                 if b.qa_model:t["reproductions"]=rechecks
+                                comparison.compare(state,t,suite,report,prior)
                                 qa_errors=auto.results(state,report)
                                 tq.validate(state,suite,bundle,entry)
                                 tq.classify(b,state,t,suite,report,progress,True)
@@ -907,6 +926,8 @@ def _pass(key,b,attempt,state):
                                     raise InterruptedError("Visual QA incomplete. Manual verification required.")
                                 incomplete=[x for x in errors if x.startswith("UNVERIFIED ")]
                                 errors=[x for x in errors if x not in incomplete]
+                            if t.get("qa_comparison"):
+                                view["qa_comparison"]=t["qa_comparison"]
                             if report["issues"]:
                                 raise ValueError("Chromium: "+" | ".join(report["issues"][:4]))
                             qa+=" + Chromium passed "+entry+" ("+str(len(report.get("resources",[])))+" resources)"

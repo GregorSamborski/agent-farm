@@ -139,21 +139,28 @@ def classify(b,state,t,cases,report,progress,last):
     rows = report.get("qa_results") or []
     if len(rows)!=len(cases) or any(r.get("status") not in ("PASS","FAIL") for r in rows):
         block(state,"missing or inconclusive browser evidence")
-    failed = [(c,r) for c,r in zip(cases,rows) if r["status"]=="FAIL"]
+    changes=report.get("qa_transitions") or []
+    failed=[]
+    regression=False
+    for i,(case,row) in enumerate(zip(cases,rows)):
+        if row["status"]!="FAIL":continue
+        outcome=changes[i] if i<len(changes) else ""
+        if outcome=="PASS_TO_FAIL":
+            regression=True
+            continue
+        if last and case not in select(state,cases,t):
+            block(state,(outcome or "unassigned failure")+" · outside current ticket, review required: "+case["name"])
+        failed.append((case,row))
     if not failed:
+        if regression:state["qa_owner"]="Developer"
         return
-    # A repeatable failure alone is not proof of a defect in the current ticket.
-    if last:
-        for case,_ in failed:
-            if case not in select(state,cases,t):
-                block(state,"regression or unrelated failure requires triage: "+case["name"])
     import review_guard
     slot = "qa_model" if b.qa_model else "manager" if b.manager else "model"
     cfg = b.model_copy(update={"model":getattr(b,slot),"_think_slot":slot})
     for start in range(0,len(failed),6):
         group = failed[start:start+6]
         progress("QA · checking failed assertions against ticket","QA","QA")
-        packet = dict(brief=b.prompt,task=t["task"],acceptance=t["check"],final=last,
+        packet = dict(brief=b.prompt,task=t["task"],acceptance=t["check"],final=last,comparison=t.get("qa_comparison"),
                       failures=[dict(case=c,detail=str(r.get("detail",""))[:500],
                                      trace=r.get("trace",[])[-3:]) for c,r in group])
         try:
@@ -172,9 +179,10 @@ def classify(b,state,t,cases,report,progress,last):
     state["qa_owner"]="Developer"
 
 
-def stage(b,state,t,cases,bundle,entry,progress):
+def stage(b,state,t,cases,bundle,entry,progress,comparison=None):
     import specialists
     validate(state,cases,bundle,entry)
+    if comparison:prior=comparison.prepare(cases)
     report = auto.run_browser(bundle,b.game,entry,cases,progress)
     if report.get("issues"):
         return report,[]
@@ -182,6 +190,7 @@ def stage(b,state,t,cases,bundle,entry,progress):
         t["ticket_qa"] = dict(status="UNVERIFIED",detail="No assigned browser scenario")
         return report,[]
     specialists.confirm(b,state,cases,report,bundle,entry,progress)
+    if comparison:comparison.compare(state,t,cases,report,prior)
     local = dict(qa_cases=cases,log=state["log"])
     errors = auto.results(local,report)
     t["ticket_qa"] = dict(results=local["qa_results"])
