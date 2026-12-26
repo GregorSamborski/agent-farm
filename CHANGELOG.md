@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.9 - Virtual browser time
+
+- Rebuild browser, worker, api and scheduler. Scenarios with advance install a fresh Playwright clock before navigation. Other cases retain real time.
+- Example step {"action":"advance","value":"30000"} runs 30 seconds of page timers and animation frames. Follow with an assertion. Limit 1800000 ms of explicit advances per scenario. In these cases wait and polling also follow virtual time. Trace virtual_ms includes a 150 ms warm-up.
+- Virtual time does not accelerate network, audio hardware, CSS animation or web workers. Expensive simulations may hit the real browser deadline and remain unverified.
+
 ## 0.28.8 - Workspace QA Planner, Generator and Healer
 
 - Inspect the accepted page in offline Chromium and derive an evidence plan from ticket criteria. Cache observations within the job. Use HTML when the probe is unavailable.

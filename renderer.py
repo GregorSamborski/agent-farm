@@ -55,7 +55,7 @@ def three_lives(page):
 
 
 def run_cases(browser,route,url,cases):
-    import re
+    import re,qa_clock
     rows=[]
     captures=0
     deadline=time.monotonic()+75
@@ -65,6 +65,7 @@ def run_cases(browser,route,url,cases):
         row["trace"]=[]
         event=None
         page=None
+        sim=None
         begin=time.monotonic()
         if time.monotonic()>=deadline:continue
         context=browser.new_context(service_workers="block",accept_downloads=False,viewport={"width":960,"height":600})
@@ -74,8 +75,11 @@ def run_cases(browser,route,url,cases):
             errors=[]
             page.on("pageerror",lambda e: errors.append(str(e)[:160]))
             page.set_default_timeout(1200)
+            sim=qa_clock.Simulation(page,case["steps"],deadline)
+            if sim.planned and not case.get("visual") and case["steps"][-1]["action"] in ("advance","wait","click","key","select","hover","fill"):
+                raise ValueError("Missing assertion after simulation")
             page.goto(url,wait_until="load",timeout=2500)
-            page.wait_for_timeout(150)
+            sim.advance(150)
             def locate(s):
                 from qa_css import normalize
                 sel=normalize(s["selector"])
@@ -103,7 +107,7 @@ def run_cases(browser,route,url,cases):
                 if len(raw)>200000:raise ValueError("Frame too large")
                 image=base64.b64encode(raw).decode()
                 frames.append(dict(number=len(frames)+1,ms=round(1000*(time.monotonic()-started)),
-                                   action=action,changed=bool(frames and frames[-1]["image"]!=image),image=image))
+                                   action=action,changed=bool(frames and frames[-1]["image"]!=image),image=image,**sim.stamp()))
             if visual:
                 if not 1<=len(steps)<=5:raise ValueError("Invalid visual sequence")
                 capture("start")
@@ -115,7 +119,8 @@ def run_cases(browser,route,url,cases):
                 event=dict(step=i+1,action=a,selector=s.get("selector",""),status="INCOMPLETE")
                 row["trace"].append(event)
                 if a=="manual":raise ValueError("Manual check required")
-                if a=="wait":page.wait_for_timeout(min(int(v),45000))
+                if a=="advance":sim.advance(qa_clock.duration(v))
+                elif a=="wait":sim.advance(min(int(v),45000))
                 elif a=="key":page.keyboard.press(v)
                 elif a=="fill":locate(s).fill(v)
                 elif a=="select":locate(s).select_option(value=v)
@@ -125,7 +130,8 @@ def run_cases(browser,route,url,cases):
                     locate(s).click(position=pos)
                 else:
                     until=min(deadline,time.monotonic()+max(0,min(s.get("timeout_ms",0),45000))/1000)
-                    page.wait_for_timeout(100)
+                    remaining=max(0,min(s.get("timeout_ms",0),45000))
+                    if not sim.planned:page.wait_for_timeout(100)
                     loc=locate(s)
                     while True:
                         present=loc.count()>0
@@ -155,10 +161,15 @@ def run_cases(browser,route,url,cases):
                             elif a!="visible":raise ValueError("Unsupported assertion")
                         event["observed"]=actual[:160]
                         if ok:break
-                        if time.monotonic()>=until:
+                        if sim.planned:sim.check()
+                        if (remaining<=0 if sim.planned else time.monotonic()>=until):
                             raise AssertionError(f'{a} {s["selector"]} expected {v or a}, observed {actual[:100]}')
-                        page.wait_for_timeout(100)
-                event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)))
+                        if sim.planned:
+                            delta=min(100,remaining)
+                            sim.advance(delta)
+                            remaining-=delta
+                        else:page.wait_for_timeout(100)
+                event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)),**sim.stamp())
                 if visual:capture(s)
             if errors or page.url!=url:raise AssertionError(str(errors[:1]) or "Navigation")
             if visual:row.update(status="CAPTURED",frames=frames,detail="Visual sequence")
@@ -169,6 +180,9 @@ def run_cases(browser,route,url,cases):
             row.update(detail=str(exc)[:220])
         finally:
             try:
+                if sim is not None:
+                    row.update(sim.stamp())
+                    if event:event.update(sim.stamp())
                 row["elapsed_ms"]=round(1000*(time.monotonic()-begin))
                 if event and event["status"]=="INCOMPLETE":
                     event.update(status=row["status"],ms=round(1000*(time.monotonic()-step_start)))
