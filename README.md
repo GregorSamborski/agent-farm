@@ -1,6 +1,6 @@
 # Agent Farm
 
-![Sztygar & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/sztygar-and-the-miners.webp)
+![Foreman & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
 
 **Your own local team of AI developers, reviewers and project managers.**
 
@@ -47,7 +47,7 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 
 | Role | Responsibility |
 |---|---|
-| Project Manager (Sztygar) | Breaks down tasks and evaluates results |
+| Foreman (Sztygar) | Acts as project manager, breaks down tasks and evaluates results |
 | Developer | Implements changes |
 | Second Developer | Takes over when the first developer gets stuck |
 | Third Developer | Provides another attempt with a different model |

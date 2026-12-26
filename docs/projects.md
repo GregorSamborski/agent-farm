@@ -10,7 +10,7 @@
 
 ## Working with a team
 
-Select a project manager to enable additional developers. Choose a reviewer for code review and a final reviewer for failure analysis and final checks. Start with zero automatic restarts. Each restart gets its own time and repair budget.
+Select a model for **Foreman (Sztygar)**, the project manager, to enable additional developers. Choose a reviewer for code review and a final reviewer for failure analysis and final checks. Start with zero automatic restarts. Each restart gets its own time and repair budget.
 
 ### Working from a saved version
 

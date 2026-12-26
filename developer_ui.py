@@ -67,8 +67,8 @@ main>*{min-width:0}
 <small>Drafts store the brief and cards in this browser only. Avoid secrets.</small>
 <button type="button" id="saveBoard">Save draft</button> <button type="button" id="loadBoard">Load</button> <button type="button" id="forgetBoard">Delete draft</button><small id="boardMsg"></small></details>
 <div id="project-manager">
-<label for="manager">Sztygar (Project Manager)</label><select id="manager"><option value="">Off · standard planning</option></select>
-<small>Manager assigns tasks and checks each result. A numbered list of 2 to 6 lines fixes the order. The manager never edits files.</small>
+<label for="manager">Foreman (Sztygar) · Project Manager</label><select id="manager"><option value="">Off · standard planning</option></select>
+<small>The foreman assigns tasks and checks each result. A numbered list of 2 to 6 lines fixes the order. The manager never edits files.</small>
 </div>
 <label for="model">Developer model</label><select required id="model"></select>
 <div id="team" hidden><label for="alternate">Second developer</label><select id="alternate"><option value="">Off · one developer</option></select>
@@ -156,6 +156,9 @@ main>*{min-width:0}
 <details><summary>Brief &amp; instructions</summary><p id="sidePrompt"></p><p id="sideRules"></p></details>
 </div></aside></main>
 <script>
+const foremanLabel='Foreman (Sztygar)';
+const roleLabel=role=>['Manager','manager','Sztygar'].includes(role)?foremanLabel:role;
+
 const $=id=>document.getElementById(id);
 let operation='auto',key='',parentId='',last='',busy=false;
 function add(el,tag,text,cls=''){let x=document.createElement(tag);x.textContent=text;x.className=cls;el.append(x);return x}
@@ -254,7 +257,7 @@ function runBoard(o,r,t){
     const calls=total('calls'),valid=total('valid'),seconds=total('ms')/1000/calls;
     entries.push({model,valid,calls,seconds,score:(valid+1)/(calls+2)})
    }
-   add(leaders,'b',role);
+   add(leaders,'b',roleLabel(role));
    for(const x of entries.sort((a,b)=>b.score-a.score||a.seconds-b.seconds))
     add(leaders,'small',x.model+' · '+x.valid+'/'+x.calls+' valid · '+x.seconds.toFixed(1)+' s avg')
   }
@@ -269,7 +272,7 @@ function runBoard(o,r,t){
     const t=totals.get(row.role)||{valid:0,calls:0,ms:0,tokens:0};
     for(const k of Object.keys(t))t[k]+=row[k];totals.set(row.role,t)
    }
-   for(const [role,t] of totals)add(card,'small',role+' · '+t.valid+'/'+t.calls+' valid · '+(t.ms/t.calls/1000).toFixed(1)+' s avg · '+t.tokens+' out')
+   for(const [role,t] of totals)add(card,'small',roleLabel(role)+' · '+t.valid+'/'+t.calls+' valid · '+(t.ms/t.calls/1000).toFixed(1)+' s avg · '+t.tokens+' out')
   }
  }
  for(const [m,n] of Object.entries(r.empty_writes||{}))if(n>=2)add(o,'p',m+' · Suspended this run · '+n+' empty responses').style.color='#ff9a94';
@@ -532,7 +535,7 @@ function modelSummary(t,r){
   const mode=config.thinking?.[slot];
   team.get(model).push(title+(mode?' · '+mode.toUpperCase():''));
  }
- role(config.manager,'Sztygar','manager');
+ role(config.manager,foremanLabel,'manager');
  if(!config.audit){
   role(config.model,'Developer 1','model');role(config.alternate,'Developer 2','alternate');role(config.third,'Developer 3','third')
  }
@@ -711,7 +714,7 @@ if(r.final_review){
    const v=add(box,'details','');add(v,'summary','Council votes');
    add(v,'p','Final reviewer · '+r.diagnostician+' · reopen × 2');
    for(const a of f.votes){
-    add(v,'b',a.role+' · '+a.model+' · '+a.decision);
+    add(v,'b',roleLabel(a.role)+' · '+a.model+' · '+a.decision);
     add(v,'p',a.reason);
     if(a.quote)add(v,'small',a.file+' · '+a.quote);
    }
@@ -724,14 +727,14 @@ if(r.diagnosis){
  add(diag,'p',r.diagnosis.cause);add(diag,'p',r.diagnosis.advice);
  if(r.restart_id){
   const n=r.next_team;
-  add(diag,'small','Developer · '+n.model+' | Sztygar · '+(n.manager||'Off')+' | Review · '+(n.reviewer||'Off'));
+  add(diag,'small','Developer · '+n.model+' | Foreman (Sztygar) · '+(n.manager||'Off')+' | Review · '+(n.reviewer||'Off'));
 
  }
 }
 const liveAction=t.status==='running'&&t.error!=='Force stop requested'&&!!r.activity;
 if(r.activity){
  const a=r.activity,box=add(o,'section','','activity'),head=add(box,'div','','row');
- add(head,'b',a.role+' · '+a.actor+(a.thinking?' · Thinking '+a.thinking.toUpperCase():''));
+ add(head,'b',roleLabel(a.role)+' · '+a.actor+(a.thinking?' · Thinking '+a.thinking.toUpperCase():''));
  if(liveAction)add(head,'small','● Live').id='activityBadge';
  else add(head,'small','Last activity · '+t.status);
  add(box,'p',a.label.replace('Manager · ','').replace(' · '+a.actor,''));
@@ -754,11 +757,11 @@ add(h,'a','Export log · '+t.id.slice(0,8)).href='/projects/'+t.id+'/log';
 const inheritedQueue=!!r.parent&&!!r.tickets?.length&&!r.review_step&&!r.events?.some(e=>e.event==='plan');
 if((r.manager||r.manager_latest)&&!r.audit){
  const m=r.manager_latest,a=r.activity,card=add(o,'section','','boss');
- add(card,'b','Sztygar · '+(r.manager||''));
+ add(card,'b','Foreman (Sztygar) · '+(r.manager||''));
  if(t.status==='running'){
   let status='Waiting for worker';
   if(a){
-   status=a.role==='Sztygar'?a.label.replace('Manager · ',''):a.role==='Diagnostician'?'Failure analysis in progress':'Waiting for '+a.actor+' · '+a.label.replace(' · '+a.actor,'');
+   status=roleLabel(a.role)===foremanLabel?a.label.replace('Manager · ',''):a.role==='Diagnostician'?'Failure analysis in progress':'Waiting for '+a.actor+' · '+a.label.replace(' · '+a.actor,'');
    if(a.label.startsWith('Preflight review')&&r.panel?.length)status+=' · '+(r.panel_reports?.length||0)+' reports received';
   }
   add(card,'p',status);
@@ -823,7 +826,7 @@ if(r.tool_history?.length||r.self_reviews?.length){
 if(r.handoffs?.length){
  const d=add(o,'details','');add(d,'summary','Agent handoffs · '+r.handoffs.length);
  for(const h of r.handoffs){
- add(d,'p','Step '+h.step+' · '+h.role+' ('+h.model+') · '+h.action+' → '+h.target);
+ add(d,'p','Step '+h.step+' · '+roleLabel(h.role)+' ('+h.model+') · '+h.action+' → '+h.target);
  add(d,'small',h.reason+' '+h.findings)
  }
 }
