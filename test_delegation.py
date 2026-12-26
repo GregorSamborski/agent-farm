@@ -43,7 +43,7 @@ class Handoff(tm.TestCase):
         self.brief.update(manager="",automatic_qa=True,lock_html=False)
         import test_automatic_qa as q
         calls=[]
-        replies=iter([q.PLAN,w.EMPTY,w.edit(("index.html","",q.HTML)),advice("QA"),reply("forward","Alternate"),reply("accept"),w.EMPTY,w.edit(("index.html","",q.HTML+" OK"))])
+        replies=iter([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),advice("QA"),reply("forward","Alternate"),reply("accept"),w.EMPTY,w.edit(("index.html","",q.HTML+" OK"))])
         def answer(b,instruction,data,plan):
             if plan=="ws_edit":calls.append(b.model)
             return next(replies)

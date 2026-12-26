@@ -15,7 +15,7 @@ class Timing(tm.TestCase):
         self.brief.update(automatic_qa=True,qa_model="backup",autonomy=True,delegation=True,repairs=2,lock_html=False,smart_route=True)
         fail=dict(issues=[],qa_results=[dict(status="FAIL",detail="wrong gold")])
         with tm.patch.object(tm.developer,"check",side_effect=[fail,deepcopy(fail)]):
-            r=self.job([q.PLAN,w.EMPTY,w.edit(("index.html","",q.HTML)),advice("QA")])
+            r=self.job([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),advice("QA")])
         self.assertEqual(r["status"],"paused")
         self.assertIn("QA dispute",r["result"]["pause_reason"])
         self.assertFalse(r["result"].get("dev_attempts"))

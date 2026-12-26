@@ -3,6 +3,7 @@ import threading
 import test_manager as tm
 import test_workspace_build as w
 import experiments,workspace_git
+import test_automatic_qa as q
 from pathlib import Path
 import tempfile
 
@@ -59,12 +60,21 @@ class Trials(tm.TestCase):
         self.brief.update(experiment="first",lock_html=True)
         r=self.job([w.EMPTY,w.edit(("src/index.html","","<html>")),B])
         self.assertEqual(r["result"]["experiments"][0]["winner"],"B")
+    @tm.patch.dict(os.environ, FARM_LOOP_STRATEGY="4", FARM_LOOP_UNCHANGED="4")
     def test_rescue(self):
         self.brief.update(experiment="rescue",repairs=3)
         r=self.job([w.EMPTY,ValueError("one"),w.EMPTY,ValueError("two"),w.EMPTY,ValueError("three"),w.EMPTY,A,B])
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertEqual(len(r["result"]["experiments"]),1)
         self.assertEqual(r["result"]["tickets"][0]["tries"],4)
+    @tm.patch.dict(os.environ, FARM_LOOP_STRATEGY="2")
+    def test_rescue_after_strategy_change(self):
+        self.brief.update(experiment="rescue",repairs=3)
+        r=self.job([w.EMPTY,ValueError("one"),w.EMPTY,ValueError("two"),w.EMPTY,A,B])
+        self.assertEqual(r["status"],"done",r["result"]["log"])
+        self.assertEqual(len(r["result"]["experiments"]),1)
+        self.assertEqual(r["result"]["tickets"][0]["tries"],3)
+
     def test_stop(self):
         self.brief.update(experiment="first")
         key=self.start()
@@ -94,7 +104,7 @@ class Trials(tm.TestCase):
         with sync_playwright() as pw:
             def check(*args,**kwargs):return renderer.test_project(pw,*args,**kwargs)
             with tm.patch.object(tm.developer,"check",side_effect=check) as browser:
-                r=self.job([plan,w.EMPTY,html("No"),html("Ready")])
+                r=self.job([plan,q.SCOPE,w.EMPTY,html("No"),html("Ready")])
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertEqual(browser.call_count,3)
         trial=r["result"]["experiments"][0]

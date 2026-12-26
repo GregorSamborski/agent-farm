@@ -1,5 +1,6 @@
 import os,unittest
 import test_workspace_web as web
+import test_automatic_qa as q
 from test_workspace_web import tm,w
 from workspace_tasks import compatible
 import automatic_qa as qa
@@ -27,7 +28,7 @@ class Fix(tm.TestCase):
         fail=dict(issues=[],observed=[dict(id="status")],qa_results=[dict(status="FAIL",detail="not visible")])
         ok=dict(issues=[],qa_results=[dict(status="PASS",detail="Observed wave 2")])
         with tm.patch.object(tm.developer,"check",side_effect=[fail,ok]) as check:
-            r=self.job([tm.output(dict(cases=[old])),tm.output(dict(decision="unsure",reason="wrong ID")),tm.output(dict(cases=[new])),tm.output(dict(decision="pass",reason="wave observed"))])
+            r=self.job([tm.output(dict(cases=[old])),q.SCOPE,tm.output(dict(decision="unsure",reason="wrong ID")),tm.output(dict(cases=[new])),tm.output(dict(decision="pass",reason="wave observed"))])
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertEqual(check.call_count,2)
         self.assertEqual(version,self.history()["version"])

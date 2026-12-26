@@ -1,5 +1,6 @@
 import os,unittest
 import test_workspace_web as web
+import test_automatic_qa as q
 from test_workspace_web import tm,wb,ENTRY
 import qa_guard as g
 
@@ -39,7 +40,7 @@ class Guard(tm.TestCase):
         web.Web.files(self)
         self.client.post(self.url+"/git",json={"action":"commit","message":"base","version":self.history()["version"]}).raise_for_status()
         self.brief.update(automatic_qa=True,lock_html=False,smart_route=True,verbose=True)
-        return self.job([tm.output(dict(cases=[case(click)])),tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>")),tm.output(dict(cases=[answer]))])
+        return self.job([tm.output(dict(cases=[case(click)])),q.SCOPE,tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>")),tm.output(dict(cases=[answer]))])
     def test_pause(self):
         with tm.patch.object(tm.developer,"check",return_value=failure(click)):
             r=self.candidate(case(click))

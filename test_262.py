@@ -1,5 +1,6 @@
 import os,unittest
 import test_181 as old
+import test_automatic_qa as q
 from test_181 import tm,g,case,goal,fill,web,wb,ENTRY
 restart=dict(action="click",selector="#restart")
 play=dict(action="click",selector="#play")
@@ -19,7 +20,7 @@ class Interaction(tm.TestCase):
         self.client.post(self.url+"/git",json={"action":"commit","message":"base","version":self.history()["version"]}).raise_for_status()
         self.brief.update(automatic_qa=True,lock_html=False,smart_route=True,verbose=True,repairs=3)
         with tm.patch.object(tm.developer,"check",side_effect=reports) as check:
-            r=self.job([answer(case(fill)),tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>"))]+answers)
+            r=self.job([answer(case(fill)),q.SCOPE,tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>"))]+answers)
         self.assertEqual(check.call_count,len(reports))
         return r
 
