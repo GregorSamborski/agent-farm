@@ -2,6 +2,11 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.7 - Anthropic Claude
+
+- Add [Claude](docs/external-models.md#anthropic-claude) to Developer roles with the Messages API, structured replies, visual inputs and token counts.
+- Keep the Anthropic key on the worker and exclude Claude from Zero Budget.
+
 ## 0.29.6 - Zero Budget and Free.ai
 
 - Limit Developer builds to local Ollama and optional OpenRouter Free with Zero Budget · 0 paid tokens. Support a deployment-wide lock for builds.
