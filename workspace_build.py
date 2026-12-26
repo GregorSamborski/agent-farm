@@ -962,7 +962,11 @@ def _pass(key,b,attempt,state):
                                 comparison.compare(state,t,suite,report,prior)
                                 qa_errors=auto.results(state,report)
                                 tq.validate(state,suite,bundle,entry)
-                                tq.classify(b,state,t,suite,report,progress,True)
+                                try:
+                                    tq.classify(b,state,t,suite,report,progress,True)
+                                except tq.Blocked:
+                                    if b.verbose:state["pending_qa_diff"]=diff
+                                    raise
                                 errors.extend(qa_errors)
                                 if b.evidence_review and not errors and not report["issues"]:
                                     weak=review_guard.audit(b,state,progress)

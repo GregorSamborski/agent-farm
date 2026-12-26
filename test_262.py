@@ -19,9 +19,12 @@ class Interaction(tm.TestCase):
         web.Web.files(self)
         self.client.post(self.url+"/git",json={"action":"commit","message":"base","version":self.history()["version"]}).raise_for_status()
         self.brief.update(automatic_qa=True,lock_html=False,smart_route=True,verbose=True,repairs=3)
-        with tm.patch.object(tm.developer,"check",side_effect=reports) as check:
+        with tm.patch.object(tm.developer,"check",side_effect=[q.PASS,q.PASS]+reports+[q.PASS]) as check:
             r=self.job([answer(case(fill)),q.SCOPE,tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>"))]+answers)
-        self.assertEqual(check.call_count,len(reports))
+        # Probe, baseline, candidate runs, then baseline again if the case changed.
+        candidate=check.call_args_list[2].args[0]
+        self.assertNotEqual(candidate,check.call_args_list[0].args[0])
+        self.assertEqual(sum(call.args[0]==candidate for call in check.call_args_list),len(reports))
         return r
 
     def test_followup(self):

@@ -27,7 +27,7 @@ class Partial(tm.TestCase):
         self.assertEqual(len(seen),expected)
         self.assertEqual(check.call_args.kwargs["cases"],valid or None)
         self.assertEqual(auto.previous(self.root),valid)
-        self.assertEqual((self.root/auto.REPORT).read_text().count("UNVERIFIED"),expected)
+        self.assertEqual((self.root/auto.REPORT).read_text().count("- [ ] UNVERIFIED "),expected)
         self.assertEqual(len(r["qa_results"]),len(valid))
 
     def test_invalid(self):self.scenario([])

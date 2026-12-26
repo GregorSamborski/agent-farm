@@ -8,6 +8,7 @@ PLAN=tm.output(dict(cases=[CASE]))
 # One executable case covering the only ticket in these workspace fixtures.
 SCOPE=tm.output(dict(matches=[dict(case=1,ticket=1,evidence="direct",
                                    reason="The assertion checks the requested outcome.")]))
+DEFECT=tm.output(dict(checks=[dict(proven=True,reason="Wrong amount after purchase")]))
 HTML='<button id="buy" onclick="document.querySelector(\'#gold\').textContent=\'Gold 50\'">Buy</button><p id="gold">Gold 100</p>'
 PASS=dict(issues=[],qa_results=[dict(status="PASS",detail="ok")])
 class QA(tm.TestCase):
@@ -20,6 +21,7 @@ class QA(tm.TestCase):
         self.brief.update(automatic_qa=True,lock_html=False,manager="boss",diagnostician="review")
         with tm.patch.object(tm.developer,"check",return_value=report) as check:
             r=self.job([tm.plan(tm.ticket("Shop")),PLAN,SCOPE,wb.EMPTY,wb.edit(("index.html","",HTML)),
+                        *([DEFECT] if any(row["status"]=="FAIL" for row in report.get("qa_results",[])) else []),
                         tm.decision("accept"),tm.output(dict(decision=decision,reason="Final verdict"))])
             self.assertEqual(check.call_args.kwargs["cases"],[CASE])
         return r["result"]

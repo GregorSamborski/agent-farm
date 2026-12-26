@@ -70,7 +70,9 @@ class Trials(tm.TestCase):
     @tm.patch.dict(os.environ, FARM_LOOP_STRATEGY="2")
     def test_rescue_after_strategy_change(self):
         self.brief.update(experiment="rescue",repairs=3)
-        r=self.job([w.EMPTY,ValueError("one"),w.EMPTY,ValueError("two"),w.EMPTY,A,B])
+        r=self.job([w.EMPTY,ValueError("one"),w.EMPTY,ValueError("two"),w.EMPTY,
+                    *[tm.output(dict(edits=[dict(path=name+".py",mode="new",first=0,last=0,replace=name+"=1")]))
+                      for name in ("a","b")]])
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertEqual(len(r["result"]["experiments"]),1)
         self.assertEqual(r["result"]["tickets"][0]["tries"],3)

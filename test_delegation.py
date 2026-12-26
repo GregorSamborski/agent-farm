@@ -43,11 +43,11 @@ class Handoff(tm.TestCase):
         self.brief.update(manager="",automatic_qa=True,lock_html=False)
         import test_automatic_qa as q
         calls=[]
-        replies=iter([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),advice("QA"),reply("forward","Alternate"),reply("accept"),w.EMPTY,w.edit(("index.html","",q.HTML+" OK"))])
+        replies=iter([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),q.DEFECT,advice("QA"),reply("forward","Alternate"),reply("accept"),w.EMPTY,w.edit(("index.html","",q.HTML+" OK"))])
         def answer(b,instruction,data,plan):
             if plan=="ws_edit":calls.append(b.model)
             return next(replies)
-        with patch.object(tm.developer,"check",side_effect=[dict(issues=[],qa_results=[dict(status="FAIL",detail="bad")]),q.PASS]):
+        with patch.object(tm.developer,"check",side_effect=[dict(issues=[],qa_results=[dict(status="FAIL",detail="bad")]) for _ in range(2)]+[q.PASS]):
             r=self.job(answer)["result"]
         self.assertTrue(r["passed"],r["log"])
         self.assertEqual(calls,["dev","backup"])

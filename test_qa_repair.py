@@ -1,4 +1,5 @@
 import os,unittest
+import test_automatic_qa as q
 import test_workspace_web as web
 import test_automatic_qa as q
 from test_workspace_web import tm,w
@@ -27,10 +28,10 @@ class Fix(tm.TestCase):
         self.brief.update(prompt="Verify second wave",automatic_qa=True,manager="boss",diagnostician="review",autonomy=True,repairs=2)
         fail=dict(issues=[],observed=[dict(id="status")],qa_results=[dict(status="FAIL",detail="not visible")])
         ok=dict(issues=[],qa_results=[dict(status="PASS",detail="Observed wave 2")])
-        with tm.patch.object(tm.developer,"check",side_effect=[fail,ok]) as check:
+        with tm.patch.object(tm.developer,"check",side_effect=[q.PASS,fail,fail,ok]) as check:
             r=self.job([tm.output(dict(cases=[old])),q.SCOPE,tm.output(dict(decision="unsure",reason="wrong ID")),tm.output(dict(cases=[new])),tm.output(dict(decision="pass",reason="wave observed"))])
         self.assertEqual(r["status"],"done",r["result"]["log"])
-        self.assertEqual(check.call_count,2)
+        self.assertEqual(check.call_count,4)
         self.assertEqual(version,self.history()["version"])
         self.assertEqual(r["result"]["qa_cases"],[new])
     @unittest.skipUnless(os.getenv("CHROMIUM_BIN"),"Requires Chromium")
