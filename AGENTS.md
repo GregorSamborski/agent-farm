@@ -27,5 +27,9 @@ These instructions are for contributors changing Agent Farm itself.
   Recheck both heads before writing. Reconcile concurrent edits and use
   a conditional update. Never force-push over a different session.
   If unable to save, give the owner a short handoff in chat.
+- For significant architecture changes, update both SESSION_HANDOFF.md
+  and PROJECT_MEMORY.md in the authorized notes repository. Keep the code
+  map, data flow, configuration and durable decisions current. Check the
+  README, relevant guides and .env.example against the implementation.
 - The worker's local Markdown memory and generated workspace files are
   separate from contributor notes. They do not synchronize automatically.
