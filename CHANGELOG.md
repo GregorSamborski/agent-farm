@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.28.7 - Workspace loop detection
+
+- Compare failed edits, repeated errors and alternating failures per ticket. Keep compact checkpoint history and reuse unchanged source excerpts.
+- Configure FARM_LOOP_STRATEGY (2), FARM_LOOP_SWITCH (3), FARM_LOOP_UNCHANGED (3) and FARM_LOOP_STALL (5) in .env. Strategy, switch and stall thresholds are ordered. A strict increase in passing assertions on the same suite resets the streak.
+- Escalation uses the existing restart and time budgets. With no remaining restart or diagnostician, the job pauses.
+
 ## 0.28.6 - Browser baseline comparison
 
 - Compare scoped acceptance checks and final regressions with the locked work commit. Cache verified baseline rows per worker pass, commit, entry, game mode and exact case. Recheck revised tests.

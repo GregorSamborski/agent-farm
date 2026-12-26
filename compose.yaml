@@ -5,6 +5,10 @@ x-app: &app
     DB_PASSWORD: ${FARM_PASSWORD:?Run bash setup.sh first}
     MODEL: ${FARM_MODEL:-qwen3:8b}
     BROKER: redis://redis:6379/0
+    FARM_LOOP_STRATEGY: "${FARM_LOOP_STRATEGY:-2}"
+    FARM_LOOP_SWITCH: "${FARM_LOOP_SWITCH:-3}"
+    FARM_LOOP_UNCHANGED: "${FARM_LOOP_UNCHANGED:-3}"
+    FARM_LOOP_STALL: "${FARM_LOOP_STALL:-5}"
   depends_on:
     db:
       condition: service_healthy

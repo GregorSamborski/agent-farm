@@ -74,7 +74,7 @@ class Baseline:
             new=compact(rows[i] if i<len(rows) and not report.get("issues") else {})
             pairs.append(dict(name=case["name"],before=old["status"],after=new["status"],
                               baseline_detail=old["detail"],transition=transition(old,new)))
-        evidence=dict(head=self.head,checks=pairs)
+        evidence=dict(head=self.head,suite=fingerprint(cases),checks=pairs)
         state["qa_comparison"]=evidence
         t["qa_comparison"]=evidence
         report["qa_transitions"]=[p["transition"] for p in pairs]

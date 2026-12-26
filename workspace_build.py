@@ -4,6 +4,7 @@ import difflib
 import edit_context as ec
 import qa_scope
 import qa_baseline
+import loop_guard as guard
 import visual_qa
 import project_memory
 import recovery, delegation, workspace_tasks as wt
@@ -91,12 +92,19 @@ def inventory(root,info,task):
     return dict(paths=visible,omitted=len(paths)-len(visible))
 
 
-def excerpts(root,selection,paths):
+def excerpts(root,selection,paths,cache=None):
     result=[]
     left=12500
     for read in selection.reads:
         if read.path not in paths or not allowed(read.path):
             raise ValueError("Select an existing path from the tree")
+        if left<=0:break
+        key=(read.path,read.find,min(left,6000))
+        hit=cache.get(key) if cache else None
+        if hit is not None:
+            result.append(hit)
+            left-=len(hit["text"])
+            continue
         text=ws.target(root,read.path).read_bytes().decode("utf-8")
         if "\x00" in text:
             raise ValueError("Binary files cannot be edited")
@@ -108,6 +116,7 @@ def excerpts(root,selection,paths):
         snippet=text[start:start+length]
         result.append(dict(path=read.path,text=snippet,offset=start,match=pos>=0,
                            truncated=len(text)>len(snippet)))
+        if cache:cache.put(key,result[-1])
         left-=len(snippet)
     return result
 
@@ -539,6 +548,8 @@ def _pass(key,b,attempt,state):
             else:
                 failed=tickets[state["restart_history"][-1]["step"]-1]
                 workspace_restart.strategy(b,state,failed,progress)
+                failed.pop("loop_guard",None)
+                failed.pop("loop_next",None)
                 for k in ("workspace_final","qa_results"):state.pop(k,None)
         else:
             if b.architect:
@@ -665,7 +676,9 @@ def _pass(key,b,attempt,state):
             declined=False
             replay=None
             fallback=False
-            loop=d.RepairLoop()
+            limits=guard.limits()
+            state["loop_limits"]=limits
+            cache=guard.Reads()
             used=set()
             models=list(dict.fromkeys(m for m in (t["owner"],b.model,b.alternate,b.third) if m))
             while True:
@@ -687,6 +700,11 @@ def _pass(key,b,attempt,state):
                 else:
                     actor=next_actor or actor
                 if fresh and actor in pool and actor not in eligible:actor=eligible[0]
+                forced=t.get("loop_next")
+                if forced in eligible:
+                    actor=forced
+                    used.add(actor)
+                    state["log"].append("Loop guard · selected "+actor)
                 next_actor=None
                 writer=b.model_copy(update={"model":actor,"_think_slot":d.slot("Developer",actor,b)})
                 repair=t.get("total_tries",0)>0
@@ -713,8 +731,8 @@ def _pass(key,b,attempt,state):
                     with j.engine.begin() as db:
                         root,info,_=baseline(db,b.workspace,head)
                         shutil.copytree(root,stage)
-                    if b.autonomy:
-                        reads=[];outputs={};diff="";report={};manager=None;patch=None;snippets=[]
+                    reads=[];outputs={};diff="";report={};manager=None;patch=None;snippets=[]
+                    t.pop("qa_comparison",None)
                     manifest=inventory(stage,info,t["task"])
                     memo=project_memory.read(stage)
                     managed=project_memory.document(stage)
@@ -722,6 +740,8 @@ def _pass(key,b,attempt,state):
                     payload=dict(task=t["task"],check=t["check"],completed=state["completed"],
                                  feedback=feedback[-2:],locked=["index.html","**/index.html"] if b.lock_html else [],
                                  implementation_directive=t.get("directive"),tree=manifest)
+                    if t.get("loop_guard"):
+                        payload["repair_history"]=guard.hint(t)
                     if t.get("split_parent"):
                         payload["parent_goal"]=t["split_parent"]
                         payload["scope"]="Implement only part "+t["part"]+". Keep the project runnable. Preserve parent restrictions."
@@ -780,12 +800,15 @@ def _pass(key,b,attempt,state):
                                     continue
                             else:
                                 selection=Selection.model_validate_json(d.generate(writer,SELECT,payload,"ws_read"))
-                            reads=excerpts(stage,selection,manifest["paths"])
+                            hits=cache.hits
+                            reads=excerpts(stage,selection,manifest["paths"],cache)
                             paths=[x["path"] for x in info["entries"] if not x["directory"] and allowed(x["path"])]
                             payload["call_sites"]=ec.impact(stage,paths,ws.target,reads)
                             if b.tool_rounds and manifest["paths"]:
                                 from agent_tools import explore
-                                explore(stage,writer,payload,reads,state,progress,number)
+                                explore(stage,writer,payload,reads,state,progress,number,cache)
+                            if cache.hits>hits:
+                                state["log"].append(f"Loop guard · reused {cache.hits-hits} unchanged excerpts")
                             state["log"].append("Read · "+(", ".join(x["path"] for x in reads) or "new files"))
                             payload["snippets"]=numbered_reads(stage,reads) if fallback else reads
                             payload.pop("tree")
@@ -798,7 +821,7 @@ def _pass(key,b,attempt,state):
                                 full=whole_paths(payload["snippets"])
                                 payload["whole_allowed_only"]=full
                                 instruction=RANGES if full else "Use only lines or new. Replace complete numbered line ranges (inclusive) without line numbers. For new files set first=last=0. Never replace a whole file."
-                            if experiments.ready(b,t,feedback):
+                            if not forced and experiments.ready(b,t,feedback):
                                 comparing=True
                                 preparation=time.monotonic()-started_write
                                 writer,patch,trial_seconds=experiments.compare(b,state,t,number,stage,writer,eligible,
@@ -1048,7 +1071,23 @@ def _pass(key,b,attempt,state):
                             state["log"].append("Switching to numbered lines and small file replacement")
                         feedback.append(reason)
                         state["log"].append("Discarded candidate · "+reason)
-                        cycle=loop.observe(number,"workspace",[reason])
+                        t.pop("loop_next",None)
+                        action=guard.observe(t,head,actor,reason,diff,t.get("qa_comparison"),limits)
+                        g=t["loop_guard"]
+                        if g["improved"]:state["log"].append("Loop guard · QA improved, streak reset")
+                        cycle=action if action in ("ABAB","REPLAN") else ""
+                        if action:
+                            replay=None
+                            state["log"].append(f"Loop guard · {action} · T{number} · {g['stalled']} attempts · {g['repeat']} matching errors")
+                            if action=="SWITCH" and repairs:
+                                alt=guard.switch(actor,eligible,g["history"])
+                                if alt:t["loop_next"]=alt
+                                else:state["log"].append("Loop guard · no alternate available, changing approach")
+                            if action in ("STRATEGY","SWITCH") and not count:
+                                fallback=not fallback
+                                feedback.append("Change approach. Check the rejected attempts and address their root cause.")
+                        if cycle:
+                            reason="Loop guard "+cycle+" · "+reason
                         if b.autonomy:
                             recovery.diagnose(b,state,t,number,actor,exc,progress,dict(qa_only=qa_only,report=report,outputs=outputs,
                                 diff=diff,reads=reads,manager=manager,proposal=patch.model_dump() if patch and not diff else None),bool(repairs and not cycle))
@@ -1057,7 +1096,7 @@ def _pass(key,b,attempt,state):
                                 prevent_retry=True
                                 if b.verbose:state["pending_qa_diff"]=diff
                                 raise InterruptedError("QA dispute · check the scenario before retrying. Candidate not committed. Developer score unchanged. "+reason[:240])
-                            if count:
+                            if count or action:
                                 replay=None
                             elif delegate and repairs and not cycle and owner:
                                 initial=state["incidents"][-1].get("suggested_owner",owner)
@@ -1071,9 +1110,7 @@ def _pass(key,b,attempt,state):
                                 replay=reads,patch,snippets
                         if fresh and score_failure and not (comparing and trial_seconds is None):
                             adaptive.record(state,pool,past,speed,actor,elapsed_write or time.monotonic()-started_write,False,number,mode,metrics if elapsed_write is not None else adaptive.delta(state,actor,counters.get(actor,{})),not repair,area)
-                        if repairs and b.experiment=="rescue" and not t.get("compared") and (cycle or len(feedback)>=3):
-                            if cycle:t["early_rescue"]=True
-                            cycle=False
+                        if repairs and not action and b.experiment=="rescue" and not t.get("compared") and len(feedback)>=3:
                             replay=None
                             state["log"].append("A/B rescue scheduled · repeated failure")
                         if cycle:
@@ -1095,6 +1132,7 @@ def _pass(key,b,attempt,state):
                         running(db,key,attempt)
                         root,_,_=baseline(db,b.workspace,head)
                         head=publish(root,stage,head,"Farm "+key[:8]+" · "+" ".join(t["task"].split())[:110])
+                        t.pop("loop_next",None)
                         t.update(status="done",commit=head,paths=[path for path in outputs if path!=memory_name],memory_file=memory_name)
                         state.update(image=report.get("image",""),after=report.get("after",""))
                         state["workspace_head"]=head
