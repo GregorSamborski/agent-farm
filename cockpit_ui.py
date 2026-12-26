@@ -25,7 +25,7 @@ iframe{width:100%;height:calc(100dvh - 84px);border:0}#error{margin:10px auto}#e
 @media(max-width:800px){nav{height:auto;gap:3px;padding-block:10px}nav strong{width:100%}nav small{display:none}.cards{grid-template-columns:1fr 1fr}.lower,#layout{grid-template-columns:1fr}#layout{height:auto}aside{max-height:125px}.box{height:65dvh}article,.box{padding:14px}.value{font-size:23px}nav a{padding:6px 5px;font-size:12px}}
 pre{white-space:pre-wrap} @media(max-width:1200px){nav{height:auto;gap:4px;padding-block:10px}nav small{display:none}nav a{font-size:12px;padding:5px}} #chatModel{font:inherit;color:inherit;background:#10191e;border:1px solid #405057;border-radius:8px;padding:8px;max-width:min(360px,65vw)}#modelRefresh{border:1px solid #405057}#modelNotice{color:#ffd58b}#chatTools{margin-left:auto}@media(max-width:800px){#chatTools{width:100%;margin-bottom:10px}}
 </style>
-<header><nav><strong>Agent Farm</strong><a href="#dashboard">Dashboard</a><a href="#developer">Developer</a><a href="#agents">Agents</a><a href="#findings">Findings</a><a href="#chat">Chat</a><a href="#tasks">Tasks</a><a href="#models">Models</a><a href="#benchmark">Benchmark</a><a href="#statistics">Statistics</a><small>v0.29.7</small><a href="/docs">API docs ↗</a></nav></header>
+<header><nav><strong>Agent Farm</strong><a href="#dashboard">Dashboard</a><a href="#developer">Developer</a><a href="#agents">Agents</a><a href="#findings">Findings</a><a href="#chat">Chat</a><a href="#tasks">Tasks</a><a href="#models">Models</a><a href="#benchmark">Benchmark</a><a href="#statistics">Statistics</a><small>v0.29.8</small><a href="/docs">API docs ↗</a></nav></header>
 <main><div id="error" role="alert"></div>
 <section id="dashboard"><div class="row"><h1>Overview</h1><small id="stamp"></small></div>
 <div class="cards" id="cards"></div><div class="lower"><article><div class="row"><h2>Recent tasks</h2><a href="#tasks">Open console →</a></div><div id="recent"></div></article>
@@ -35,7 +35,7 @@ pre{white-space:pre-wrap} @media(max-width:1200px){nav{height:auto;gap:4px;paddi
 <div id="modelNotice" role="status"></div><div id="layout"><aside id="threads"></aside><div class="box"><div id="log"></div>
 <textarea id="question" maxlength="4000" rows="2" placeholder="Ask your local model..."></textarea>
 <div class="row"><small id="hint">Enter to send · Shift + Enter for a new line</small><button class="primary" id="send">Send ↑</button></div></div></div></section></main>
-<iframe hidden id="developer" title="Developer"></iframe><iframe hidden id="models" title="Local models"></iframe><iframe hidden id="statistics" title="Model statistics"></iframe><iframe hidden id="benchmark" title="Benchmark"></iframe><iframe hidden id="findings" title="Findings"></iframe><iframe hidden id="agents" title="Agent studio"></iframe><iframe hidden id="tasks" title="Task console"></iframe>
+<iframe hidden id="developer" title="Developer"></iframe><iframe hidden id="models" title="Models"></iframe><iframe hidden id="statistics" title="Model statistics"></iframe><iframe hidden id="benchmark" title="Benchmark"></iframe><iframe hidden id="findings" title="Findings"></iframe><iframe hidden id="agents" title="Agent studio"></iframe><iframe hidden id="tasks" title="Task console"></iframe>
 <script>
 const $=id=>document.getElementById(id);
 function add(root,tag,text='',cls=''){let e=document.createElement(tag);e.className=cls;e.textContent=text;root.append(e);return e}
@@ -126,7 +126,10 @@ function route(){
  const ids=['dashboard','developer','agents','findings','chat','tasks','models','benchmark','statistics'];page=ids.includes(location.hash.slice(1))?location.hash.slice(1):'dashboard';
  $('error').textContent='';for(const id of ids){$(id).hidden=page!==id;document.querySelector('a[href="#'+id+'"]').classList.toggle('on',id===page)}
  if(page==='findings'){if(!$('findings').src)$('findings').src='/inbox';else $('findings').contentWindow.loadFindings?.()}
- if(page==="developer"&&!$("developer").src)$("developer").src="/developer";
+ if(page==="developer"){
+  if(!$("developer").src)$("developer").src="/developer";
+  else $("developer").contentWindow.reloadCatalog?.();
+ }
  if(page==='models'&&!$('models').src)$('models').src='/models-panel';
  if(page==='statistics')$('statistics').src='/statistics';
  if(page==='benchmark'&&!$('benchmark').src)$('benchmark').src='/bench';
