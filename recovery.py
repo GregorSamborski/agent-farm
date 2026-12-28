@@ -111,6 +111,8 @@ def validate(b,plan,data,answer):
         result=schema.model_validate_json(answer)
         if plan=="assign" and data.get("ordered_tasks") and len(result.tickets)!=len(data["ordered_tasks"]):
             raise ValueError(f'Expected {len(data["ordered_tasks"])} ordered tasks, received {len(result.tickets)}')
+        if plan=="assign" and data.get("ordered_tasks"):
+            d.ordered_tickets(result.tickets,data["ordered_tasks"])
     return answer
 
 def role_call(b,instruction,data,plan,call):
