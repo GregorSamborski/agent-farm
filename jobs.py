@@ -20,7 +20,9 @@ engine = s.create_engine(
     ),
     pool_pre_ping=True,
 )
+import build_metrics
 meta = s.MetaData()
+build_measurements = build_metrics.schema(meta)
 tasks = s.Table(
     "tasks",
     meta,
@@ -135,6 +137,7 @@ def execute(key):
             due=int(time.time()) + 10,
             error=reason,
         )
+    measurement=values.pop("_measurement",None)
     restart=values.pop("_restart",None)
     cards = values.pop("_cards", [])
     hashes = values.pop("_remember", [])
@@ -165,6 +168,8 @@ def execute(key):
             .values(**values)
         )
         if saved.rowcount and row.agent=="developer" and values["status"] in ("done","paused","failed"):
+            build_metrics.save(db,build_measurements,key,row.attempts,values["status"],
+                               measurement,values.get("result") or {})
             import farm_stats
             farm_stats.save(db,key,current.created,values.get("result") or current.result)
             import workspace_queue

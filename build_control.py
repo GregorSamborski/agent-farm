@@ -8,6 +8,7 @@ import tempfile
 import time
 from fastapi import HTTPException
 import jobs as j
+import build_metrics
 from jobs import c, s, tasks
 
 STOP = "Force stop requested"
@@ -57,7 +58,7 @@ def execute_build(key,text,attempt):
     # In-memory SQLite test fixtures cannot be shared with a child process.
     if j.engine.dialect.name=="sqlite" and j.engine.url.database in (None,"",":memory:"):
         import developer
-        return developer.build(key,text,attempt)
+        return build_metrics.run(developer.build,key,text,attempt)
     if not active(key,attempt):
         return {}
     with tempfile.TemporaryFile() as result:
@@ -98,5 +99,5 @@ if __name__=="__main__":
         import developer
         with j.engine.connect() as db:
             text=db.scalar(s.select(c.text).where(c.id==key,c.attempts==attempt))
-        outcome=developer.build(key,text,attempt) if active(key,attempt) else {}
+        outcome=build_metrics.run(developer.build,key,text,attempt) if active(key,attempt) else {}
     json.dump(outcome,sys.stdout)

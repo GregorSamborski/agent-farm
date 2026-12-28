@@ -1,6 +1,6 @@
 # Agent Farm
 
-![Foreman & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
+![Foreman & The Miners, the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
 
 **Your own self-hosted team of AI developers, reviewers and project managers.**
 
@@ -14,6 +14,29 @@ and watch them plan, write code, test, review and repair their work.
 Sometimes they even agree with each other.
 
 No paid AI API is required for local inference.
+
+[Support Agent Farm](#support-agent-farm) · [MIT license](LICENSE)
+
+## Compare build performance
+
+Open **Statistics → Builds by worker version** to compare Developer and Workspace
+runs separately. Expand **Recent measurements** for the last 30 runs in the
+selected period. Use the same task, starting revision, models and settings.
+Each group shows medians for passed runs. Pauses and failures count toward runs.
+Version means the Agent Farm release in the executing worker, not the project
+revision. Rebuild API and worker together after upgrading.
+
+Measurement is on by default. Set `FARM_MEASUREMENTS=0` in .env and recreate
+the worker to stop recording. Existing measurements stay in PostgreSQL even
+after project deletion. They contain task ID, attempt, timestamp, worker version,
+build type, outcome and counters. No prompts, code or responses are archived
+by this feature. Older builds are not relabeled.
+
+Wall time covers one returned build attempt, excluding the queue. Hard stops
+and crashes without an outcome leave no sample. Model calls include retries
+through the Developer chat transport. Request seconds can overlap. Load and
+generation times require provider telemetry. Token totals include reported
+counts only. No extra inference calls are made.
 
 ## Documentation
 
@@ -202,6 +225,18 @@ If the dashboard is empty, check the model list and refresh the page. If a build
 
 Experimental and under active development. Contributions, bug reports and suggestions are welcome.
 
-## Licence
+## Support Agent Farm
 
-MIT. See [LICENSE](LICENSE).
+[Sponsor GregorSamborski on GitHub](https://github.com/sponsors/GregorSamborski)
+to help me test local models, reproduce failed builds and improve recovery
+when a worker stops halfway through a task.
+
+You can also help by filing a bug report with the model, steps to reproduce
+and expected result. Remove credentials and private code before posting.
+
+## License
+
+Agent Farm uses the [MIT License](LICENSE). You can use, modify and distribute
+the software commercially. Include the copyright and permission notices in
+all copies or substantial portions of the software. Third-party dependencies
+and model weights have their own licenses.

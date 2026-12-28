@@ -47,7 +47,11 @@ def tracked_post(state,b,args,timeout):
                 response=farm_live.chat(viewer,b,args,timeout,state)
         return response
     finally:
-        if state is not None and b.workspace:
+        import build_metrics
+        tracked = state is not None and b.workspace
+        if not tracked:
+            build_metrics.record(response, started)
+        if tracked:
             usage=state.setdefault("model_usage",[])
             row=next((x for x in usage if x["model"]==b.model),None)
             if row is None:
@@ -56,10 +60,12 @@ def tracked_post(state,b,args,timeout):
             row["requests"]+=1
             row["ms"]+=round((time.monotonic()-started)*1000)
             if response is None or not response.is_success:
+                build_metrics.record(response, started)
                 row["errors"]+=1
             else:
                 try:data=response.json()
                 except ValueError:data={}
+                build_metrics.record(response, started, data)
                 if isinstance(data,dict):
                     def count(key):
                         value=data.get(key)
