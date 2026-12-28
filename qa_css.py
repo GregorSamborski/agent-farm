@@ -44,5 +44,11 @@ def normalize(selector):
 def step(data):
     if not isinstance(data,dict) or data.get("action") in ("manual","key","wait"):
         return data
-    sel=data.get("selector","")
-    return dict(data,selector=normalize(sel))
+    sel = normalize(data.get("selector", ""))
+    value = data.get("value")
+    # Some planners put the visible button caption in the otherwise unused value.
+    # Preserve exact matching and let the browser reject missing or duplicate labels.
+    if (sel == "button" and data.get("action") in ("click", "hover")
+            and not data.get("label") and isinstance(value, str) and value.strip()):
+        return dict(data, selector=sel, label=value, value="")
+    return dict(data, selector=sel)
