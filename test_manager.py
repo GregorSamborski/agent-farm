@@ -45,7 +45,7 @@ class Team(TestCase):
         return key,response["result"],response["status"]
     def test_queue(self):
         self.brief.update(prompt="1. Base\n2. Increment",reviewer="review")
-        key,r,status=self.run_job([plan(ticket("Ignored"),ticket("Other","alternate")),FILES,review(),decision("accept"),edit(0,1),review(),decision("accept")],[OK,OK])
+        key,r,status=self.run_job([plan(ticket("Increment","alternate"),ticket("Base")),FILES,review(),decision("accept"),edit(0,1),review(),decision("accept")],[OK,OK])
         self.assertEqual(status,"done")
         self.assertEqual(r["completed"],["Base","Increment"])
         self.assertEqual(r["memory"][1]["owner"],"backup")
