@@ -20,7 +20,9 @@ engine = s.create_engine(
     ),
     pool_pre_ping=True,
 )
+import build_metrics
 meta = s.MetaData()
+build_measurements = build_metrics.schema(meta)
 tasks = s.Table(
     "tasks",
     meta,
@@ -35,6 +37,18 @@ tasks = s.Table(
     s.Column("error", s.String),
 )
 c = tasks.c
+work_queues=s.Table("workspace_build_queues",meta,
+    s.Column("workspace",s.String,primary_key=True),
+    s.Column("data",s.JSON,nullable=False))
+model_runs=s.Table("model_run_stats",meta,
+    s.Column("run_id",s.String,primary_key=True),
+    s.Column("created",s.BigInteger,nullable=False,index=True),
+    s.Column("data",s.JSON,nullable=False))
+
+
+import model_catalog
+import sys
+model_catalog.register(sys.modules[__name__])
 
 
 def submit(agent, text):
@@ -65,11 +79,19 @@ def dispatch():
             .with_for_update(skip_locked=True)
         )
         keys = list(db.scalars(pending))
+        import build_control
+        send_keys = []
         for key in keys:
+            stopped = db.execute(s.select(tasks).where(c.id==key,c.agent=="developer",
+                c.error==build_control.STOP)).first()
+            if stopped:
+                build_control.finish_stop(db,stopped)
+                continue
+            send_keys.append(key)
             db.execute(
                 tasks.update().where(c.id == key).values(status="queued", due=now + 300)
             )
-    for key in keys:
+    for key in send_keys:
         execute.delay(key)
 
 
@@ -90,8 +112,8 @@ def execute(key):
         if row.attempts > 3:
             raise RuntimeError("Retry limit")
         if row.agent == "developer":
-            import developer
-            values = developer.build(key,row.text,row.attempts)
+            import build_control
+            values = build_control.execute_build(key,row.text,row.attempts)
         elif row.agent == "benchmark":
             import benchmark
             values = benchmark.execute(key, row.text, row.attempts)
@@ -115,10 +137,20 @@ def execute(key):
             due=int(time.time()) + 10,
             error=reason,
         )
+    measurement=values.pop("_measurement",None)
     restart=values.pop("_restart",None)
     cards = values.pop("_cards", [])
     hashes = values.pop("_remember", [])
     with engine.begin() as db:
+        if row.agent=="developer":
+            import build_control
+            current=db.execute(s.select(tasks).where(c.id==key,c.status=="running",
+                c.attempts==row.attempts).with_for_update()).first()
+            if not current:
+                return
+            if current.error==build_control.STOP:
+                build_control.finish_stop(db,current)
+                return
         if restart:
             paused=db.scalar(s.select(c.error).where(c.id==key).with_for_update())=="Pause requested"
             if paused:
@@ -135,6 +167,13 @@ def execute(key):
             .where(c.id == key, c.status == "running", c.attempts == row.attempts)
             .values(**values)
         )
+        if saved.rowcount and row.agent=="developer" and values["status"] in ("done","paused","failed"):
+            build_metrics.save(db,build_measurements,key,row.attempts,values["status"],
+                               measurement,values.get("result") or {})
+            import farm_stats
+            farm_stats.save(db,key,current.created,values.get("result") or current.result)
+            import workspace_queue
+            workspace_queue.finish(db,current,values["status"],values.get("result") or {})
         if saved.rowcount and restart:
             db.execute(tasks.insert().values(id=child,agent="developer",text=restart,
                        status="queued",created=int(time.time()),due=0,attempts=0))

@@ -5,7 +5,11 @@ x-app: &app
     DB_PASSWORD: ${FARM_PASSWORD:?Run bash setup.sh first}
     MODEL: ${FARM_MODEL:-qwen3:8b}
     BROKER: redis://redis:6379/0
-  depends_on:
+    FARM_LOOP_STRATEGY: "${FARM_LOOP_STRATEGY:-2}"
+    FARM_LOOP_SWITCH: "${FARM_LOOP_SWITCH:-3}"
+    FARM_LOOP_UNCHANGED: "${FARM_LOOP_UNCHANGED:-3}"
+    FARM_LOOP_STALL: "${FARM_LOOP_STALL:-5}"
+  depends_on: &dependencies
     db:
       condition: service_healthy
     redis:
@@ -14,6 +18,7 @@ x-app: &app
       condition: service_started
 services:
   ollama:
+    init: true
     image: ollama/ollama
     restart: unless-stopped
     volumes:
@@ -48,6 +53,12 @@ services:
     <<: *app
     environment:
       <<: *common_env
+      FARM_ZERO_BUDGET: "${FARM_ZERO_BUDGET:-0}"
+      FARM_OPENROUTER_FREE: "${FARM_OPENROUTER_FREE:-0}"
+      FARM_FREEAI_MODELS: "${FARM_FREEAI_MODELS:-}"
+      FARM_CLAUDE_MODELS: "${FARM_CLAUDE_MODELS:-}"
+      FARM_GEMINI_MODELS: "${FARM_GEMINI_MODELS:-}"
+      FARM_EXTERNAL_MODELS: "${FARM_EXTERNAL_MODELS:-}"
       FARM_MODEL_KEY: ${FARM_MODEL_KEY:-}
     command: uvicorn api:app --host 0.0.0.0 --port 8000
     ports:
@@ -77,9 +88,48 @@ services:
       interval: 8s
       timeout: 4s
       retries: 5
-  worker:
+  memory-init:
+    build: .
+    user: "0:0"
+    network_mode: none
     volumes:
+      - &memory "${AGENT_FARM_MEMORY_DIR:-${HOME}/.agent-farm/memory}:/memory"
+    command:
+      - python
+      - -c
+      - |
+        import os
+        for path in ("/memory/global", "/memory/projects"):
+            try:
+                os.mkdir(path, 0o700)
+            except FileExistsError:
+                continue
+            os.chown(path, 10001, -1, follow_symlinks=False)
+  worker:
+    depends_on:
+      <<: *dependencies
+      memory-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *common_env
+      FARM_ZERO_BUDGET: "${FARM_ZERO_BUDGET:-0}"
+      FARM_OPENROUTER_FREE: "${FARM_OPENROUTER_FREE:-0}"
+      FARM_FREEAI_MODELS: "${FARM_FREEAI_MODELS:-}"
+      FARM_CLAUDE_MODELS: "${FARM_CLAUDE_MODELS:-}"
+      FARM_GEMINI_MODELS: "${FARM_GEMINI_MODELS:-}"
+      FARM_EXTERNAL_MODELS: "${FARM_EXTERNAL_MODELS:-}"
+      FARM_EXTERNAL_BASE_URL: "${FARM_EXTERNAL_BASE_URL:-https://api.openai.com/v1}"
+      FARM_FREEAI_API_KEY: "${FARM_FREEAI_API_KEY:-}"
+      FARM_OPENROUTER_API_KEY: "${FARM_OPENROUTER_API_KEY:-}"
+      FARM_CLAUDE_API_KEY: "${FARM_CLAUDE_API_KEY:-}"
+      FARM_GEMINI_API_KEY: "${FARM_GEMINI_API_KEY:-}"
+      FARM_EXTERNAL_API_KEY: "${FARM_EXTERNAL_API_KEY:-}"
+      FARM_MEASUREMENTS: "${FARM_MEASUREMENTS:-1}"
+      AGENT_FARM_MEMORY_DIR: /memory
+    volumes:
+      - *memory
       - render_exchange:/exchange
+      - farm_workspace:/workspaces
     <<: *app
     command: python -m celery -A jobs:queue worker -P solo -l INFO
   scheduler:
@@ -91,3 +141,4 @@ services:
 volumes:
   farm_pg:
   render_exchange:
+  farm_workspace:

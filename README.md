@@ -1,9 +1,12 @@
 # Agent Farm
 
-**Your own local team of AI developers, reviewers and project managers.**
+![Foreman & The Miners, the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
 
-Agent Farm is a self-hosted platform for experimenting with autonomous
-AI agents running on local language models through Ollama.
+**Your own self-hosted team of AI developers, reviewers and project managers.**
+
+Agent Farm runs local models through Ollama. You can also assign external
+models to individual roles in Developer, for example a local developer
+and a remote code reviewer. External providers are disabled by default.
 
 Give your agents a project, assign different models to different roles
 and watch them plan, write code, test, review and repair their work.
@@ -11,6 +14,42 @@ and watch them plan, write code, test, review and repair their work.
 Sometimes they even agree with each other.
 
 No paid AI API is required for local inference.
+
+[Support Agent Farm](#support-agent-farm) · [MIT license](LICENSE)
+
+## Compare build performance
+
+Open **Statistics → Builds by worker version** to compare Developer and Workspace
+runs separately. Expand **Recent measurements** for the last 30 runs in the
+selected period. Use the same task, starting revision, models and settings.
+Each group shows medians for passed runs. Pauses and failures count toward runs.
+Version means the Agent Farm release in the executing worker, not the project
+revision. Rebuild API and worker together after upgrading.
+
+Measurement is on by default. Set `FARM_MEASUREMENTS=0` in .env and recreate
+the worker to stop recording. Existing measurements stay in PostgreSQL even
+after project deletion. They contain task ID, attempt, timestamp, worker version,
+build type, outcome and counters. No prompts, code or responses are archived
+by this feature. Older builds are not relabeled.
+
+Wall time covers one returned build attempt, excluding the queue. Hard stops
+and crashes without an outcome leave no sample. Model calls include retries
+through the Developer chat transport. Request seconds can overlap. Load and
+generation times require provider telemetry. Token totals include reported
+counts only. No extra inference calls are made.
+
+## Documentation
+
+Start with [installation](#installation) and [your first project](#run-your-first-project).
+
+| I want to… | Read |
+|---|---|
+| Import code, continue a project, check results or manage memory | [Projects and testing](docs/projects.md) |
+| Browse Ollama tags, enable external models or enforce Zero Budget | [Models and providers](docs/external-models.md#models-panel) |
+| Track feeds and verify a report | [Monitoring and findings](docs/monitoring.md) |
+| Compare local models | [Benchmarks](docs/benchmarks.md) |
+| Check what changed between releases | [Changelog](CHANGELOG.md) |
+| Contribute to Agent Farm | [Contributor instructions](AGENTS.md) |
 
 ## Features
 
@@ -20,11 +59,14 @@ No paid AI API is required for local inference.
 - Independent multi-model code reviews
 - Final review and automatic failure analysis
 - Configurable repair budgets and automatic restarts
+- Multi-file workspaces and local build memory
 - Project versioning, checkpoints and continuation
 - Live agent activity and execution logs
 - Browser-based testing with Chromium
 - Python CLI testing through Pyodide
-- Local model management and benchmarking
+- Searchable model catalogs and local benchmarks
+- Optional A/B comparisons of proposed edits and model performance statistics
+- Browser regression checks against a saved baseline
 - Scheduled agents and findings
 - Local AI chat
 
@@ -32,7 +74,9 @@ No paid AI API is required for local inference.
 
 | Role | Responsibility |
 |---|---|
-| Project Manager (Sztygar) | Breaks down tasks and evaluates results |
+| Foreman (Sztygar) | Acts as project manager, breaks down tasks and evaluates results |
+| Architect | Plans changes across workspace files |
+| QA Engineer | Designs checks for workspace tasks |
 | Developer | Implements changes |
 | Second Developer | Takes over when the first developer gets stuck |
 | Third Developer | Provides another attempt with a different model |
@@ -68,7 +112,7 @@ running it outside the test environment.
 
 ### Requirements
 
-- Linux
+- Ubuntu (primary platform). Other Linux distributions, macOS, WSL2 and native Windows are unverified.
 - Docker Engine with Docker Compose v2
 - Bash
 - Python 3
@@ -77,7 +121,8 @@ running it outside the test environment.
 
 ### Quick start
 
-Clone the repository and enter its directory.
+Clone the repository and enter its directory. Run the installer before
+creating any configuration files. It stops if `.env` already exists.
 
 ```bash
 bash setup.sh
@@ -98,6 +143,10 @@ The NVIDIA configuration has not yet been hardware-tested.
 The installer generates a database password, downloads the selected
 model, builds the containers and runs the unit tests.
 
+After installation, use [.env.example](.env.example) as a reference.
+Add optional settings to the generated `.env` and keep its database password.
+See [external models and Zero Budget](docs/external-models.md) for provider setup.
+
 The first installation requires internet access.
 
 ### Access the dashboard
@@ -110,7 +159,20 @@ Keep the dashboard on localhost or a trusted private network.
 The application is intended for trusted users and should not be
 exposed directly to the public internet.
 
-### Download additional models
+### Choose models
+
+After setup, set `FARM_MODEL_KEY` in your generated `.env` and run
+`docker compose up -d` when jobs are idle. Enter that management password
+in **Models**. Keep provider API keys in `.env`.
+
+- **Ollama** — Choose **Load catalog**, search for a family, open **View tags** and click **Pull**.
+- **Claude, Gemini, Free.ai or OpenAI-compatible API** — [Configure the provider](docs/external-models.md), select **Fetch models** and **Enable** the IDs you want. Return to **Developer** to assign roles. Chat and benchmarks use local models.
+- **Zero Budget · 0 paid tokens** — Select this for one build or set `FARM_ZERO_BUDGET=1` for all Developer builds. Only local Ollama and optional OpenRouter Free are eligible. Free.ai uses balance tokens and is excluded.
+
+External roles can send code, logs and screenshots to providers, even on free routes.
+For local-only builds, leave all external roles unassigned.
+
+### Download local models from the terminal
 
 ```bash
 docker compose exec ollama ollama pull qwen3:8b
@@ -140,22 +202,6 @@ bash demo.sh
 This runs a structured data extraction example. Results depend on
 the selected model.
 
-## Working with a team
-
-Select a project manager to enable additional developers. Choose a reviewer for code review and a final reviewer for failure analysis and final checks. Start with zero automatic restarts. Each restart gets its own time and repair budget.
-
-- **Continue** resumes the saved plan.
-- **Revise project** starts a new brief from the selected version.
-- **Reset plan** keeps the files and creates a fresh plan from the brief.
-- **Orbit QA** expects specific spaceship game state. Leave it off for other projects.
-- **Export log** exports one build. Follow the restart link to inspect the next attempt.
-
-## Project storage and deletion
-
-The default stack stores project history in PostgreSQL. Download any ZIPs and logs you want to keep before deleting a project. A ZIP contains source files, not a restorable copy of the complete history.
-
-In Developer, expand a project under Projects & versions. Delete project permanently removes all its versions, reviews, logs, restarts and checkpoints. Delete all projects requires typing `DELETE ALL`. Active or queued builds block removal. Paused builds can be deleted. Other agents, chat, benchmarks and model weights are outside this action.
-
 ## Troubleshooting
 
 ```bash
@@ -165,11 +211,10 @@ docker compose stop
 docker compose start
 ```
 
-If the dashboard is empty, check the model list and refresh the page. If a build appears stuck, check the current action and worker logs before starting another build. Keep the database volume and the local models directory when upgrading.
+If the dashboard is empty, check the model list and refresh the page. If a build appears stuck, check the current action and worker logs before starting another build. Before upgrading, back up PostgreSQL, workspaces, the models directory and [local build memory](docs/projects.md#local-build-memory).
 
 ## Roadmap
 
-- Multi-file project workspaces
 - Larger software projects
 - Asset generation
 - Additional inference providers
@@ -178,29 +223,20 @@ If the dashboard is empty, check the model list and refresh the page. If a build
 
 ## Project status
 
-Experimental and under active development.
+Experimental and under active development. Contributions, bug reports and suggestions are welcome.
 
-Contributions, bug reports and suggestions are welcome.
+## Support Agent Farm
 
-## Licence
+[Sponsor GregorSamborski on GitHub](https://github.com/sponsors/GregorSamborski)
+to help me test local models, reproduce failed builds and improve recovery
+when a worker stops halfway through a task.
 
-MIT. See [LICENSE](LICENSE).
+You can also help by filing a bug report with the model, steps to reproduce
+and expected result. Remove credentials and private code before posting.
 
-## Roadmap
+## License
 
-- Multi-file project workspaces
-- Larger software projects
-- Asset generation
-- Additional inference providers
-- More advanced automated testing
-- Improved long-running project coordination
-
-## Project status
-
-Experimental and under active development.
-
-Contributions, bug reports and suggestions are welcome.
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
+Agent Farm uses the [MIT License](LICENSE). You can use, modify and distribute
+the software commercially. Include the copyright and permission notices in
+all copies or substantial portions of the software. Third-party dependencies
+and model weights have their own licenses.
