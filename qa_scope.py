@@ -33,26 +33,33 @@ def evaluate(b,tickets,cases,progress):
                              for i,t in enumerate(tickets,1)],
                     cases=[dict(case=i,scenario=c) for i,c in enumerate(group,1)])
         progress("QA · checking scenario relevance and coverage",getattr(b,slot),"QA")
-        try:
-            rows=Mapping.model_validate_json(d.generate(cfg,prompt,packet,"qa_scope")).matches
-        except (ValueError,RuntimeError) as exc:
-            raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
-        rows.sort(key=lambda m:m.case)
-        if [m.case for m in rows]!=list(range(1,len(group)+1)) or any(
-                m.evidence!="unrelated" and not 1<=m.ticket<=len(tickets) for m in rows):
-            raise tq.Blocked("QA coverage response has missing or invalid IDs")
+        instruction=prompt+f" Return exactly {len(group)} matches, one per case ID."
+        for attempt in range(2):
+            try:
+                rows=Mapping.model_validate_json(d.generate(cfg,instruction,packet,"qa_scope")).matches
+                rows.sort(key=lambda m:m.case)
+                if [m.case for m in rows]!=list(range(1,len(group)+1)) or any(
+                        m.evidence!="unrelated" and not 1<=m.ticket<=len(tickets) for m in rows):
+                    raise ValueError("missing, duplicate or invalid IDs")
+                break
+            except RuntimeError as exc:
+                raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
+            except ValueError as exc:
+                if attempt:
+                    raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
+                instruction+=" Correct the response format and IDs. Use each case number exactly once."
         for c,row in zip(group,rows):
             if row.evidence=="unrelated":continue
             t=tickets[row.ticket-1]
             goal=t["task"]+" "+t["check"]
             # Seeing a status element says nothing about internal object state.
             if (row.evidence == "direct" and
-                    re.search(r"\b(stor(?:e[sd]?|ing|age)|initiali[sz]\w*|propert(?:y|ies))\b", t["check"], re.I)
+                    not re.search(r"\b(visible|appears?|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I)
                     and c["steps"] and c["steps"][-1]["action"] == "visible"
                     and all(step["action"] in ("click","hover","fill","select","key","advance","wait","visible")
                             for step in c["steps"])):
                 row.evidence = "partial"
-                row.reason = "Visibility alone cannot establish stored properties or initialization"
+                row.reason = "Visibility alone proves presence only. Assert a concrete outcome or value."
             selectors=[s.get("selector","") for s in c["steps"] if s["action"] not in ("wait","advance")]
             if (re.search(r"tower|wież",goal,re.I) and not re.search(r"restart|game over|defeat|overlay|poraż",goal,re.I)
                     and re.search(r"game over|defeat|poraż",c["name"],re.I)
