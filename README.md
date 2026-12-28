@@ -202,6 +202,17 @@ bash demo.sh
 This runs a structured data extraction example. Results depend on
 the selected model.
 
+## Ordered tasks and QA evidence
+
+List prerequisites first in numbered requests. The manager must copy each task
+title once. Workspace restores the requested order with each assignment intact.
+If titles cannot be matched, Workspace uses the original steps and primary
+developer without the ambiguous checks or directives.
+
+A visible element alone is supporting evidence for a value change. Request
+an observable effect, such as a specific updated counter. QA can correct a
+malformed coverage batch once. Valid negative findings still stand.
+
 ## Troubleshooting
 
 ```bash
