@@ -1,6 +1,6 @@
 # External models in Developer
 
-Build roles can use OpenRouter Free, Free.ai, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+Build roles can use OpenRouter Free, Free.ai, Anthropic Claude, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
 
 ## Zero Budget · 0 paid tokens
 
@@ -28,6 +28,19 @@ FARM_FREEAI_MODELS=auto-coding,auto-reasoning
 ```
 
 Select Free.ai in Developer (for example `free-ai::auto-coding`). The endpoint is fixed at https://api.free.ai/v1/chat/completions. Test schema support with a small non-sensitive task before assigning long builds. Compatibility with every schema and visual input is unverified.
+
+## Anthropic Claude
+
+Use an Anthropic API key and a model ID available to your account. Add these settings to the ignored host .env file. Separate multiple IDs with commas.
+
+```dotenv
+FARM_CLAUDE_API_KEY=replace-with-anthropic-key
+FARM_CLAUDE_MODELS=replace-with-model-id
+```
+
+Drain active jobs and run `docker compose up -d --build api worker`. With Zero Budget off, select **Anthropic Claude** for a role in Developer. API clients use the alias `claude-api::` followed by the exact model ID. Try a short non-sensitive task first and monitor provider costs.
+
+The worker uses the [Messages API](https://platform.claude.com/docs/en/api/messages/create) directly. No custom endpoint is needed. Structured tasks require a model that supports forced tool selection. The worker reads the input of a single farm_reply tool as JSON without executing any tool. Visual QA also requires image support. Zero Budget blocks Claude even when the account has credits.
 
 ## Google Gemini
 

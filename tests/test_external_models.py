@@ -131,3 +131,59 @@ class ExternalModels(unittest.TestCase):
         self.assertEqual(post.call_args.args[0], "https://api.free.ai/v1/chat/completions")
         self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer balance")
         self.assertEqual(post.call_args.kwargs["json"]["model"], "auto-coding")
+
+    @patch("external_models.httpx.post")
+    def test_claude_messages(self, post):
+        os.environ.update(FARM_CLAUDE_MODELS="demo", FARM_CLAUDE_API_KEY="anthropic-only",
+                          FARM_EXTERNAL_BASE_URL="https://example.org")
+        args = dict(self.args, model="claude-api::demo", messages=[
+            dict(role="system", content="rules"), dict(role="user", content="brief", images=["abcd"])])
+        self.assertIn(args["model"], provider.models())
+        self.assertTrue(provider.external(args["model"]))
+        post.return_value = httpx.Response(200, json={
+            "stop_reason": "tool_use", "content": [{"type": "tool_use", "name": "farm_reply",
+                                                     "input": {"ok": True}}],
+            "usage": {"input_tokens": 25, "output_tokens": 7}})
+        result = provider.chat(args, 15).json()
+        self.assertEqual(result["message"]["content"], '{"ok": true}')
+        self.assertEqual((result["prompt_eval_count"], result["eval_count"]), (25, 7))
+        self.assertEqual(post.call_args.args[0], "https://api.anthropic.com/v1/messages")
+        kwargs = post.call_args.kwargs
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer anthropic-only")
+        self.assertIn("anthropic-version", kwargs["headers"])
+        body = kwargs["json"]
+        self.assertEqual(body["model"], "demo")
+        self.assertEqual(body["system"], "rules")
+        self.assertEqual(len(body["messages"]), 1)
+        self.assertEqual(body["messages"][0]["content"][1]["source"]["data"], "abcd")
+        self.assertEqual(body["tools"][0]["input_schema"], args["format"])
+        self.assertNotIn("response_format", body)
+        self.assertNotIn("anthropic-only", str(body))
+
+    @patch("external_models.httpx.post")
+    def test_claude_limits_and_text(self, post):
+        os.environ.update(FARM_CLAUDE_MODELS="demo", FARM_CLAUDE_API_KEY="claude")
+        args = dict(self.args, model="claude-api::demo")
+        post.return_value = httpx.Response(200, json={"stop_reason": "max_tokens"})
+        self.assertEqual(provider.chat(args, 5).json()["done_reason"], "length")
+        post.return_value = httpx.Response(200, json={"stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "OK"}]})
+        with self.assertRaises(RuntimeError):
+            provider.chat(args, 5)
+        del args["format"]
+        self.assertEqual(provider.chat(args, 5).json()["message"]["content"], "OK")
+
+    @patch("external_models.httpx.post")
+    def test_claude_budget_and_key(self, post):
+        os.environ.update(FARM_CLAUDE_MODELS="demo")
+        args = dict(self.args, model="claude-api::demo")
+        with self.assertRaisesRegex(RuntimeError, "FARM_CLAUDE_API_KEY"):
+            provider.chat(args, 5)
+        os.environ["FARM_CLAUDE_API_KEY"] = "claude"
+        with self.assertRaisesRegex(RuntimeError, "Zero Budget"):
+            provider.chat(args, 5, zero=True)
+        os.environ["FARM_ZERO_BUDGET"] = "1"
+        self.assertNotIn(args["model"], provider.models())
+        with self.assertRaisesRegex(RuntimeError, "Zero Budget"):
+            provider.chat(args, 5)
+        post.assert_not_called()
