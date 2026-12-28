@@ -2,10 +2,11 @@
 
 ![Foreman & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
 
-**Your own local team of AI developers, reviewers and project managers.**
+**Your own self-hosted team of AI developers, reviewers and project managers.**
 
-Agent Farm is a self-hosted platform for experimenting with autonomous
-AI agents running on local language models through Ollama.
+Agent Farm runs local models through Ollama. You can also assign external
+models to individual roles in Developer, for example a local developer
+and a remote code reviewer. External providers are disabled by default.
 
 Give your agents a project, assign different models to different roles
 and watch them plan, write code, test, review and repair their work.
@@ -21,6 +22,7 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 | I want to… | Read |
 |---|---|
 | Import code, continue a project, check results or manage memory | [Projects and testing](docs/projects.md) |
+| Browse Ollama tags, enable external models or enforce Zero Budget | [Models and providers](docs/external-models.md#models-panel) |
 | Track feeds and verify a report | [Monitoring and findings](docs/monitoring.md) |
 | Compare local models | [Benchmarks](docs/benchmarks.md) |
 | Check what changed between releases | [Changelog](CHANGELOG.md) |
@@ -39,7 +41,9 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 - Live agent activity and execution logs
 - Browser-based testing with Chromium
 - Python CLI testing through Pyodide
-- Local model management and benchmarking
+- Searchable model catalogs and local benchmarks
+- Optional A/B comparisons of proposed edits and model performance statistics
+- Browser regression checks against a saved baseline
 - Scheduled agents and findings
 - Local AI chat
 
@@ -48,6 +52,8 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 | Role | Responsibility |
 |---|---|
 | Foreman (Sztygar) | Acts as project manager, breaks down tasks and evaluates results |
+| Architect | Plans changes across workspace files |
+| QA Engineer | Designs checks for workspace tasks |
 | Developer | Implements changes |
 | Second Developer | Takes over when the first developer gets stuck |
 | Third Developer | Provides another attempt with a different model |
@@ -130,7 +136,20 @@ Keep the dashboard on localhost or a trusted private network.
 The application is intended for trusted users and should not be
 exposed directly to the public internet.
 
-### Download additional models
+### Choose models
+
+After setup, set `FARM_MODEL_KEY` in your generated `.env` and run
+`docker compose up -d` when jobs are idle. Enter that management password
+in **Models**. Keep provider API keys in `.env`.
+
+- **Ollama** — Choose **Load catalog**, search for a family, open **View tags** and click **Pull**.
+- **Claude, Gemini, Free.ai or OpenAI-compatible API** — [Configure the provider](docs/external-models.md), select **Fetch models** and **Enable** the IDs you want. Return to **Developer** to assign roles. Chat and benchmarks use local models.
+- **Zero Budget · 0 paid tokens** — Select this for one build or set `FARM_ZERO_BUDGET=1` for all Developer builds. Only local Ollama and optional OpenRouter Free are eligible. Free.ai uses balance tokens and is excluded.
+
+External roles can send code, logs and screenshots to providers, even on free routes.
+For local-only builds, leave all external roles unassigned.
+
+### Download local models from the terminal
 
 ```bash
 docker compose exec ollama ollama pull qwen3:8b

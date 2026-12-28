@@ -44,6 +44,11 @@ model_runs=s.Table("model_run_stats",meta,
     s.Column("data",s.JSON,nullable=False))
 
 
+import model_catalog
+import sys
+model_catalog.register(sys.modules[__name__])
+
+
 def submit(agent, text):
     key = str(uuid.uuid4())
     with engine.begin() as db:

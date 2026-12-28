@@ -1045,16 +1045,34 @@ function applyBudget(){
  }
 }
 $('zeroBudget').onchange=applyBudget;
-request('/developer/models').then(v=>{
+let catalogRevision=0;
+function reloadCatalog(){
+ const revision=++catalogRevision;
+ return request('/developer/models').then(v=>{
+ if(revision!==catalogRevision||JSON.stringify(catalog)===JSON.stringify(v))return;
+ const prev=modelsReady?Object.fromEntries(Object.keys(roleDefaults).map(id=>[id,$(id).value])):null;
+ const checked=new Set(votes().filter(x=>x.checked).map(x=>x.value));
+ for(const id of Object.keys(roleDefaults)){
+  const s=$(id);
+  while(s.options.length>(id==='model'?0:1))s.remove(s.options.length-1)
+ }
+ $('votes').replaceChildren();
+ $('externalWarning')?.remove();
  catalog=v;
  if(v.zero_budget){$('zeroBudget').checked=true;$('zeroBudget').disabled=true}
  if(v.external.length){
   const warning=document.createElement('small');
-  warning.style.color='#ffcc87';
+  warning.id='externalWarning';warning.style.color='#ffcc87';
   warning.textContent='External roles can send code, logs and screenshots to providers. Free.ai spends balance tokens. Paid calls may repeat on retries.';
   $('model').after(warning);
   if(!v.models.length)$('model').add(new Option('Choose a model',''));
  }
- for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('claude-api::')?'Anthropic Claude · '+m.slice(12):m.startsWith('openrouter::')?'OpenRouter · Free':m.startsWith('free-ai::')?'Free.ai · token balance · '+m.slice(9):m.startsWith('gemini-api::')?'Google Gemini · '+m.slice(12):m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;applyBudget();if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+ for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('claude-api::')?'Anthropic Claude · '+m.slice(12):m.startsWith('openrouter::')?'OpenRouter · Free':m.startsWith('free-ai::')?'Free.ai · token balance · '+m.slice(9):m.startsWith('gemini-api::')?'Google Gemini · '+m.slice(12):m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(prev){
+  for(const [id,value] of Object.entries(prev))$(id).value=value;
+  for(const vote of votes())vote.checked=checked.has(vote.value);
+ }else if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';
+ modelsReady=true;applyBudget();if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+}
+reloadCatalog();
 loadWorkspaces().catch(error);refresh();setInterval(refresh,3000)
 </script></html>"""
