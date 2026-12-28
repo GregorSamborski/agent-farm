@@ -54,7 +54,7 @@ def evaluate(b,tickets,cases,progress):
             goal=t["task"]+" "+t["check"]
             # Seeing a status element says nothing about internal object state.
             if (row.evidence == "direct" and
-                    not re.search(r"\b(visible|appears?|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I)
+                    not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I)
                     and c["steps"] and c["steps"][-1]["action"] == "visible"
                     and all(step["action"] in ("click","hover","fill","select","key","advance","wait","visible")
                             for step in c["steps"])):
