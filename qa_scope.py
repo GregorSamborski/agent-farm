@@ -45,6 +45,14 @@ def evaluate(b,tickets,cases,progress):
             if row.evidence=="unrelated":continue
             t=tickets[row.ticket-1]
             goal=t["task"]+" "+t["check"]
+            # Seeing a status element says nothing about internal object state.
+            if (row.evidence == "direct" and
+                    re.search(r"\b(stor(?:e[sd]?|ing|age)|initiali[sz]\w*|propert(?:y|ies))\b", t["check"], re.I)
+                    and c["steps"] and c["steps"][-1]["action"] == "visible"
+                    and all(step["action"] in ("click","hover","fill","select","key","advance","wait","visible")
+                            for step in c["steps"])):
+                row.evidence = "partial"
+                row.reason = "Visibility alone cannot establish stored properties or initialization"
             selectors=[s.get("selector","") for s in c["steps"] if s["action"] not in ("wait","advance")]
             if (re.search(r"tower|wież",goal,re.I) and not re.search(r"restart|game over|defeat|overlay|poraż",goal,re.I)
                     and re.search(r"game over|defeat|poraż",c["name"],re.I)

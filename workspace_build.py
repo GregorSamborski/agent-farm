@@ -935,10 +935,14 @@ def _pass(key,b,attempt,state):
                                     qa_scope.preflight(b,state,tickets,suite,progress)
                             if suite is not None and not verified:
                                 scoped=tq.prepare(b,state,t,number,suite,bundle,entry,progress)
+                                scoped=visual_qa.route_canvas(b,state,t,suite,scoped)
                             if suite is not None and not last:
                                 progress(f"Ticket {number} · {len(scoped)} assigned browser checks","Chromium","QA")
                                 report,qa_errors=tq.stage(b,state,t,scoped,bundle,entry,progress,comparison)
                                 errors.extend(qa_errors)
+                                if t.get("visual_goal") and not errors and not report.get("issues"):
+                                    errors.extend(visual_qa.inspect_ticket(b,state,t,bundle,entry,report,progress))
+                                    view["visual"]=t["visual_results"]
                                 view["qa_results"]=t["ticket_qa"].get("results",[]) if "ticket_qa" in t else []
                                 qa+=f" · ticket QA {len(scoped)} cases" if scoped else " · browser coverage UNVERIFIED (startup only)"
                             else:
