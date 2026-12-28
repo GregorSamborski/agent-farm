@@ -1,0 +1,25 @@
+# External models in Developer
+
+Build roles can use one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+
+## Setup
+
+After setup, edit the ignored .env file on the host. Keep existing settings. Replace the sample values and restrict access to the file.
+
+```dotenv
+FARM_EXTERNAL_API_KEY=replace-with-provider-key
+FARM_EXTERNAL_MODELS=model-id,another-model-id
+# FARM_EXTERNAL_BASE_URL=https://provider.example/v1
+```
+
+The default base is https://api.openai.com/v1. For another provider, set the HTTPS base and matching key together. The worker appends /chat/completions. Redirects are disabled. Use exact model IDs from the provider. The worker expects Bearer authentication, max_completion_tokens and JSON Schema response_format for structured tasks. Visual QA also requires image_url inputs. Native APIs with different formats need a compatible gateway.
+
+Drain active jobs. Run `docker compose up -d --build api worker`. Open Developer and select an External entry for one role. Leave other roles on local models. Start with a small non-sensitive task and check the result and provider usage. API clients can list options at GET /developer/models and use external:model-id as a role value. Only configured IDs can be used. To disable, clear the external settings and recreate both services.
+
+## Data and costs
+
+Anyone with build access can use the configured account. Keep the service private and set spending limits at the provider. Retries, delegation, reviews and queued follow-ups may make additional paid calls. Drain jobs before switching providers. Queued model names resolve against the current configuration.
+
+Prompts, project files, workspace notes, diagnostics and screenshots may leave the host. External calls skip automatic farm_history injection. Local agents may still include information from earlier work in their outputs. Review projects for secrets before using mixed teams. The key is passed to the worker environment. Host and Docker administrators can inspect it. Never share expanded Compose output.
+
+External replies are non-streaming. Local thinking controls do not apply. HTTP 401 usually indicates credentials, 429 indicates a request or account limit and 400 may indicate unsupported model parameters. Provider error bodies are discarded.
