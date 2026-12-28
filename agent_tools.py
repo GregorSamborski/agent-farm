@@ -3,6 +3,8 @@ import re
 from typing import Literal
 from pydantic import BaseModel,Field
 import recovery
+import httpx
+import external_models
 
 class Action(BaseModel):
     action:Literal["ready","read","search","definition","references","tests"]
@@ -58,6 +60,13 @@ def explore(root,writer,payload,reads,state,progress,step,cache=None):
         progress("Choosing workspace tool",writer.model,"Developer")
         try:
             a=Action.model_validate_json(d.generate(writer,msg,dict(payload,reads=reads,observations=notes,remaining=writer.tool_rounds-turn),"ws_tool"))
+        except httpx.HTTPStatusError as exc:
+            # Optional exploration cannot grant edit access to any additional file.
+            if (exc.response.status_code != 500 or not reads or not writer.autonomy
+                    or external_models.external(writer.model)):
+                raise
+            state["log"].append("Ollama HTTP 500 · skipping optional exploration with existing reads")
+            break
         except ValueError:
             state["log"].append("Invalid tool request · continuing with available reads")
             break
