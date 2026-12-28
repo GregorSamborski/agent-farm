@@ -2,6 +2,12 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.6 - Zero Budget and Free.ai
+
+- Limit Developer builds to local Ollama and optional OpenRouter Free with Zero Budget · 0 paid tokens. Support a deployment-wide lock for builds.
+- Add a separate Free.ai balance-backed provider outside Zero Budget. See [configuration](docs/external-models.md).
+- Fix undefined model pools during automatic recovery and limit external replacements to selected developers.
+
 ## 0.29.5 - Google Gemini
 
 - Select [Gemini models](docs/external-models.md#google-gemini) alongside Ollama and a custom Chat Completions provider.

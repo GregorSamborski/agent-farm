@@ -11,8 +11,22 @@ GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT = "https://api.openai.com/v1"
 
 
-def models():
-    return _configured(PREFIX, "FARM_EXTERNAL_MODELS") + _configured(GEMINI, "FARM_GEMINI_MODELS")
+FREEAI = "free-ai::"
+ROUTER = "openrouter::"
+FREE = ROUTER + "openrouter/free"
+
+
+def enforced():
+    return os.getenv("FARM_ZERO_BUDGET", "").strip().lower() not in ("", "off", "false", "0", "no")
+
+
+def models(zero=False):
+    free = [FREE] if os.getenv("FARM_OPENROUTER_FREE", "").lower() in ("1", "true", "yes", "on") else []
+    if zero or enforced():
+        return free
+    return (free + _configured(PREFIX, "FARM_EXTERNAL_MODELS")
+            + _configured(GEMINI, "FARM_GEMINI_MODELS")
+            + _configured(FREEAI, "FARM_FREEAI_MODELS"))
 
 
 def _configured(prefix, setting):
@@ -23,20 +37,27 @@ def _configured(prefix, setting):
 
 
 def external(model):
-    return bool(model and model.startswith((PREFIX, GEMINI)))
+    return bool(model and model.startswith((PREFIX, GEMINI, FREEAI, ROUTER)))
 
 
-def chat(args, timeout):
+def chat(args, timeout, zero=False):
     model = args["model"]
-    if model not in models():
+    if (zero or enforced()) and model != FREE:
+        raise RuntimeError("Zero Budget blocks this external model")
+    if model not in models(zero):
         raise RuntimeError("External model is disabled or no longer configured")
-    google = model.startswith(GEMINI)
-    prefix = GEMINI if google else PREFIX
-    setting = "FARM_GEMINI_API_KEY" if google else "FARM_EXTERNAL_API_KEY"
+    if model == FREE:
+        prefix, setting, base = ROUTER, "FARM_OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"
+    elif model.startswith(FREEAI):
+        prefix, setting, base = FREEAI, "FARM_FREEAI_API_KEY", "https://api.free.ai/v1"
+    elif model.startswith(GEMINI):
+        prefix, setting, base = GEMINI, "FARM_GEMINI_API_KEY", GOOGLE
+    else:
+        prefix, setting = PREFIX, "FARM_EXTERNAL_API_KEY"
+        base = (os.getenv("FARM_EXTERNAL_BASE_URL") or DEFAULT).rstrip("/")
     key = os.getenv(setting, "").strip()
     if not key:
         raise RuntimeError(f"Missing {setting} on worker")
-    base = GOOGLE if google else (os.getenv("FARM_EXTERNAL_BASE_URL") or DEFAULT).rstrip("/")
     try:
         url = urlsplit(base)
         valid = (url.scheme == "https" and url.hostname and url.username is None
@@ -57,7 +78,10 @@ def chat(args, timeout):
                     "url": f"data:image/{mime};base64,{image}"}})
             message["content"] = parts
     body = dict(model=model[len(prefix):], messages=messages)
-    body["max_tokens" if google else "max_completion_tokens"] = args["options"]["num_predict"]
+    body["max_tokens" if prefix != PREFIX else "max_completion_tokens"] = args["options"]["num_predict"]
+    if model == FREE:
+        body["provider"] = {"require_parameters": True,
+                            "max_price": {"prompt": 0, "completion": 0, "request": 0}}
     if isinstance(args.get("format"), dict):
         body["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "farm_reply", "schema": args["format"]}}

@@ -70,6 +70,8 @@ main>*{min-width:0}
 <label for="manager">Foreman (Sztygar) · Project Manager</label><select id="manager"><option value="">Off · standard planning</option></select>
 <small>The foreman assigns tasks and checks each result. A numbered list of 2 to 6 lines fixes the order. The manager never edits files.</small>
 </div>
+<label><input type="checkbox" id="zeroBudget"> Zero Budget · 0 paid tokens</label>
+<small>Local Ollama and OpenRouter Free only. Electricity and hardware still cost money. Free routes can stop at quota.</small>
 <label for="model">Developer model</label><select required id="model"></select>
 <div id="team" hidden><label for="alternate">Second developer</label><select id="alternate"><option value="">Off · one developer</option></select>
 <label for="third">Third developer</label><select id="third"><option value="">Off</option></select>
@@ -442,6 +444,7 @@ function restoreThinking(r){
 }
 function restore(r){
  restorePending=r;
+ if(r.zero_budget)$('zeroBudget').checked=true;
  $('autonomy').checked=r.autonomy!==false;
  $('delegation').checked=r.delegation!==false;
  $('outputTokens').value=r.output_tokens||0;
@@ -475,11 +478,11 @@ function restore(r){
  $('skipBlocked').checked=r.skip_blocked!==false;
  $('multi').checked=!!r.panel?.length;$('multi').onchange();
  votes().forEach(x=>x.checked=(r.panel||[]).includes(x.value));
- teamView();restoreThinking(r);if(modelsReady)restorePending=null
+ teamView();restoreThinking(r);applyBudget();if(modelsReady)restorePending=null
 }
 function readBrief(){
  const panel=!$('team').hidden&&$('multi').checked?votes().filter(x=>x.checked&&x.value!==$('reviewer').value).map(x=>x.value):[];
- let b={delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;return b
+ let b={zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;return b
 }
 async function importBase(){
  const b=readBrief(),u=Object.fromEntries([...$('importFiles').files].map(f=>[f.name,f]));
@@ -1017,14 +1020,41 @@ $('removeAll').replaceChildren();if(rows.length)removalButton($('removeAll'),row
 }
 if(key&&last!==key){const t=await request('/tasks/'+key);if(!removing&&t.id===key){show(t);if(['failed','paused','done'].includes(t.status))last=key}}
 }catch(e){error(e)}finally{busy=false}}
+let catalog;
+function applyBudget(){
+ if(!catalog)return;
+ const zero=$('zeroBudget').checked||catalog.zero_budget;
+ const blocked=m=>zero&&(m.endsWith(':cloud')||m.endsWith('-cloud')||
+   (catalog.external.includes(m)&&!catalog.free_external.includes(m)));
+ for(const id of Object.keys(roleDefaults)){
+  const select=$(id);
+  for(const opt of select.options){
+   if(!opt.value)continue;
+   if(catalog.external.includes(opt.value)||opt.value.endsWith(':cloud')||opt.value.endsWith('-cloud')){
+    opt.disabled=opt.hidden=blocked(opt.value);
+   }
+  }
+  if(blocked(select.value)){
+   select.value='';
+   syncThinking(id);
+  }
+ }
+ for(const vote of votes()){
+  vote.disabled=blocked(vote.value);
+  if(vote.disabled)vote.checked=false;
+ }
+}
+$('zeroBudget').onchange=applyBudget;
 request('/developer/models').then(v=>{
+ catalog=v;
+ if(v.zero_budget){$('zeroBudget').checked=true;$('zeroBudget').disabled=true}
  if(v.external.length){
   const warning=document.createElement('small');
   warning.style.color='#ffcc87';
-  warning.textContent='Gemini and other external roles may send prompts, source, logs and screenshots to a paid provider, including retries and follow-up tasks.';
+  warning.textContent='External roles can send code, logs and screenshots to providers. Free.ai spends balance tokens. Paid calls may repeat on retries.';
   $('model').after(warning);
   if(!v.models.length)$('model').add(new Option('Choose a model',''));
  }
- for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('gemini-api::')?'Google Gemini · '+m.slice(12):m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
+ for(const m of [...v.models,...v.external]){const l=add($('votes'),'label',''),c=add(l,'input','');c.type='checkbox';c.value=m;l.append(document.createTextNode(' '+m));for(const id of ['model','reviewer','manager','alternate','third','diagnostician','architect','qa_model'])$(id).add(new Option(m.startsWith('openrouter::')?'OpenRouter · Free':m.startsWith('free-ai::')?'Free.ai · token balance · '+m.slice(9):m.startsWith('gemini-api::')?'Google Gemini · '+m.slice(12):m.startsWith('external:')?'External · '+m.slice(9):m,m))}if(v.models.includes('qwen3:8b'))$('model').value='qwen3:8b';modelsReady=true;applyBudget();if(restorePending)restore(restorePending);else for(const id of Object.keys(roleDefaults))syncThinking(id)}).catch(error);
 loadWorkspaces().catch(error);refresh();setInterval(refresh,3000)
 </script></html>"""

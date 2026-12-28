@@ -53,6 +53,9 @@ services:
     <<: *app
     environment:
       <<: *common_env
+      FARM_ZERO_BUDGET: "${FARM_ZERO_BUDGET:-0}"
+      FARM_OPENROUTER_FREE: "${FARM_OPENROUTER_FREE:-0}"
+      FARM_FREEAI_MODELS: "${FARM_FREEAI_MODELS:-}"
       FARM_GEMINI_MODELS: "${FARM_GEMINI_MODELS:-}"
       FARM_EXTERNAL_MODELS: "${FARM_EXTERNAL_MODELS:-}"
       FARM_MODEL_KEY: ${FARM_MODEL_KEY:-}
@@ -108,9 +111,14 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *common_env
+      FARM_ZERO_BUDGET: "${FARM_ZERO_BUDGET:-0}"
+      FARM_OPENROUTER_FREE: "${FARM_OPENROUTER_FREE:-0}"
+      FARM_FREEAI_MODELS: "${FARM_FREEAI_MODELS:-}"
       FARM_GEMINI_MODELS: "${FARM_GEMINI_MODELS:-}"
       FARM_EXTERNAL_MODELS: "${FARM_EXTERNAL_MODELS:-}"
       FARM_EXTERNAL_BASE_URL: "${FARM_EXTERNAL_BASE_URL:-https://api.openai.com/v1}"
+      FARM_FREEAI_API_KEY: "${FARM_FREEAI_API_KEY:-}"
+      FARM_OPENROUTER_API_KEY: "${FARM_OPENROUTER_API_KEY:-}"
       FARM_GEMINI_API_KEY: "${FARM_GEMINI_API_KEY:-}"
       FARM_EXTERNAL_API_KEY: "${FARM_EXTERNAL_API_KEY:-}"
       AGENT_FARM_MEMORY_DIR: /memory

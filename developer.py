@@ -130,6 +130,7 @@ class WorkspaceCard(BaseModel):
         return v.strip()
 
 class Brief(BaseModel):
+    zero_budget: bool = False
     experiment:Literal["off","rescue","first"]="off"
     parallel_edits:bool=False
     auto_split:bool=False
@@ -1254,7 +1255,11 @@ def build_configured(key,text,attempt):
             if not db.execute(tasks.update().where(c.id==key,c.status=="running",c.attempts==attempt,
                     c.error.is_distinct_from("Pause requested")).values(result=r,due=int(time.time())+300)).rowcount:
                 return outcome
-        available=[m for m in installed_models() + external_models.models() if not m.endswith(":cloud") and not m.endswith("-cloud")]
+        local = [m for m in installed_models() if not m.endswith((":cloud", "-cloud"))
+                 and not external_models.external(m)]
+        developers = (b.model, b.alternate, b.third)
+        selected = (*developers, b.manager, b.reviewer, b.diagnostician, *b.panel)
+        available = local + [m for m in external_models.models(b.zero_budget) if m in selected]
         if b.diagnostician not in available:
             raise ValueError("Diagnostic model unavailable")
         choices=[m for m in available if m!=b.model and (m in local or m in developers)]
@@ -2170,7 +2175,8 @@ def mount(app):
     @app.get("/developer/models")
     def build_models():
         from cockpit import installed_models
-        return {"models": installed_models(), "external": external_models.models()}
+        return {"models": installed_models(), "external": external_models.models(),
+                "free_external": external_models.models(True), "zero_budget": external_models.enforced()}
 
     @app.get("/developer/thinking")
     def thinking_options(model:str):
@@ -2198,7 +2204,14 @@ def mount(app):
             b.game = b.lives = False
         if b.parent and previous(b.parent).get("kind", "web") != b.kind:
             raise HTTPException(422, "Parent project type mismatch")
-        available = installed_models() + external_models.models()
+        b.zero_budget = b.zero_budget or external_models.enforced()
+        available = installed_models() + external_models.models(b.zero_budget)
+        if b.zero_budget:
+            for name in (b.model, b.reviewer, b.manager, b.alternate, b.third,
+                         b.architect, b.qa_model, b.diagnostician, *b.panel):
+                if name and ((external_models.external(name) and name not in external_models.models(True))
+                             or name.endswith((":cloud", "-cloud"))):
+                    raise HTTPException(422, "Zero Budget requires local models or OpenRouter Free")
         for specialist in (b.architect,b.qa_model):
             if specialist and (not b.workspace or specialist not in available or specialist.endswith((":cloud","-cloud"))):
                 raise HTTPException(422,"Workspace specialists require configured models")

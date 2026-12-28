@@ -1,6 +1,33 @@
 # External models in Developer
 
-Build roles can use Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+Build roles can use OpenRouter Free, Free.ai, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+
+## Zero Budget · 0 paid tokens
+
+Check Zero Budget in Developer or submit a build with `zero_budget: true`. The setting travels with the build brief. For an installation-wide lock on Developer requests, set FARM_ZERO_BUDGET=1 on both API and worker using Compose. Older jobs retain their original settings once the global lock is removed. Drain jobs before changing configuration.
+
+Only local Ollama and the optional [OpenRouter free router](https://openrouter.ai/docs/guides/routing/routers/free-models-router) are eligible. This limits paid inference tokens. Hardware, electricity and network costs remain. Free requests still send data externally. Keep Ollama cloud disabled as in the supplied Compose file.
+
+To enable the free router, add these entries to the ignored host .env file and recreate API and worker with `docker compose up -d --build api worker`.
+
+```dotenv
+FARM_ZERO_BUDGET=1
+FARM_OPENROUTER_FREE=1
+FARM_OPENROUTER_API_KEY=replace-with-openrouter-key
+```
+
+Select OpenRouter · Free (API alias `openrouter::openrouter/free`). The underlying model can change between calls. Missing compatible models or exhausted quotas can stop the job. No paid fallback is allowed. To stay local, omit the two OpenRouter settings.
+
+## Free.ai
+
+[Free.ai](https://free.ai/api/) deducts tokens from a shared balance. Zero Budget excludes this provider even when the account has promotional credits. For a separate trial outside Zero Budget, configure the worker key and model IDs in .env and recreate API and worker.
+
+```dotenv
+FARM_FREEAI_API_KEY=replace-with-free-ai-key
+FARM_FREEAI_MODELS=auto-coding,auto-reasoning
+```
+
+Select Free.ai in Developer (for example `free-ai::auto-coding`). The endpoint is fixed at https://api.free.ai/v1/chat/completions. Test schema support with a small non-sensitive task before assigning long builds. Compatibility with every schema and visual input is unverified.
 
 ## Google Gemini
 
