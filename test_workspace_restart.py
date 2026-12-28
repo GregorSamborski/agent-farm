@@ -58,7 +58,7 @@ class Restart(tm.TestCase):
         self.client.post(self.url+"/git",json={"action":"commit","message":"base","version":self.history()["version"]}).raise_for_status()
         unsure=tm.output(dict(decision="unsure",reason="Need evidence"))
         with tm.patch.object(tm.developer,"check",return_value=q.PASS):
-            r=self.job([q.PLAN,unsure,ADVICE,q.PLAN,PASS])
+            r=self.job([q.PLAN,q.SCOPE,unsure,ADVICE,q.PLAN,q.SCOPE,PASS])
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertFalse(r["result"]["commits"])
         self.assertEqual(len(r["result"]["restart_history"]),1)

@@ -16,11 +16,14 @@ class Tests(tm.TestCase):
         calls=[]
         def answer(b,instruction,data,plan):
             calls.append(plan)
+            if plan=="qa_scope":return q.SCOPE
             return q.PLAN if plan=="qa_plan" else tm.output(dict(decision="pass",reason="Test verdict"))
         with tm.patch.object(tm.developer,"check",return_value=report) as check:
             r=self.job(answer)
-            check.assert_called_once()
-        self.assertEqual(calls,["qa_plan","qa_final"])
+            self.assertEqual(check.call_count,2)
+            self.assertEqual(check.call_args_list[0].kwargs["cases"][0]["name"],"Inspect starting page")
+            self.assertEqual(check.call_args.kwargs["cases"],[q.CASE])
+        self.assertEqual(calls,["qa_plan","qa_scope","qa_final"])
         self.assertEqual(version,self.history()["version"])
         self.assertFalse(r["result"]["commits"])
         return r

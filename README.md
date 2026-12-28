@@ -1,5 +1,7 @@
 # Agent Farm
 
+![Foreman & The Miners — the foreman points at two mole developers beside a failed build](docs/assets/foreman-and-the-miners.webp)
+
 **Your own local team of AI developers, reviewers and project managers.**
 
 Agent Farm is a self-hosted platform for experimenting with autonomous
@@ -12,6 +14,18 @@ Sometimes they even agree with each other.
 
 No paid AI API is required for local inference.
 
+## Documentation
+
+Start with [installation](#installation) and [your first project](#run-your-first-project).
+
+| I want to… | Read |
+|---|---|
+| Import code, continue a project, check results or manage memory | [Projects and testing](docs/projects.md) |
+| Track feeds and verify a report | [Monitoring and findings](docs/monitoring.md) |
+| Compare local models | [Benchmarks](docs/benchmarks.md) |
+| Check what changed between releases | [Changelog](CHANGELOG.md) |
+| Contribute to Agent Farm | [Contributor instructions](AGENTS.md) |
+
 ## Features
 
 - Multi-agent software development
@@ -20,6 +34,7 @@ No paid AI API is required for local inference.
 - Independent multi-model code reviews
 - Final review and automatic failure analysis
 - Configurable repair budgets and automatic restarts
+- Multi-file workspaces and local build memory
 - Project versioning, checkpoints and continuation
 - Live agent activity and execution logs
 - Browser-based testing with Chromium
@@ -32,7 +47,7 @@ No paid AI API is required for local inference.
 
 | Role | Responsibility |
 |---|---|
-| Project Manager (Sztygar) | Breaks down tasks and evaluates results |
+| Foreman (Sztygar) | Acts as project manager, breaks down tasks and evaluates results |
 | Developer | Implements changes |
 | Second Developer | Takes over when the first developer gets stuck |
 | Third Developer | Provides another attempt with a different model |
@@ -68,7 +83,7 @@ running it outside the test environment.
 
 ### Requirements
 
-- Linux
+- Ubuntu (primary platform). Other Linux distributions, macOS, WSL2 and native Windows are unverified.
 - Docker Engine with Docker Compose v2
 - Bash
 - Python 3
@@ -140,22 +155,6 @@ bash demo.sh
 This runs a structured data extraction example. Results depend on
 the selected model.
 
-## Working with a team
-
-Select a project manager to enable additional developers. Choose a reviewer for code review and a final reviewer for failure analysis and final checks. Start with zero automatic restarts. Each restart gets its own time and repair budget.
-
-- **Continue** resumes the saved plan.
-- **Revise project** starts a new brief from the selected version.
-- **Reset plan** keeps the files and creates a fresh plan from the brief.
-- **Orbit QA** expects specific spaceship game state. Leave it off for other projects.
-- **Export log** exports one build. Follow the restart link to inspect the next attempt.
-
-## Project storage and deletion
-
-The default stack stores project history in PostgreSQL. Download any ZIPs and logs you want to keep before deleting a project. A ZIP contains source files, not a restorable copy of the complete history.
-
-In Developer, expand a project under Projects & versions. Delete project permanently removes all its versions, reviews, logs, restarts and checkpoints. Delete all projects requires typing `DELETE ALL`. Active or queued builds block removal. Paused builds can be deleted. Other agents, chat, benchmarks and model weights are outside this action.
-
 ## Troubleshooting
 
 ```bash
@@ -165,11 +164,10 @@ docker compose stop
 docker compose start
 ```
 
-If the dashboard is empty, check the model list and refresh the page. If a build appears stuck, check the current action and worker logs before starting another build. Keep the database volume and the local models directory when upgrading.
+If the dashboard is empty, check the model list and refresh the page. If a build appears stuck, check the current action and worker logs before starting another build. Before upgrading, back up PostgreSQL, workspaces, the models directory and [local build memory](docs/projects.md#local-build-memory).
 
 ## Roadmap
 
-- Multi-file project workspaces
 - Larger software projects
 - Asset generation
 - Additional inference providers
@@ -178,28 +176,7 @@ If the dashboard is empty, check the model list and refresh the page. If a build
 
 ## Project status
 
-Experimental and under active development.
-
-Contributions, bug reports and suggestions are welcome.
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
-
-## Roadmap
-
-- Multi-file project workspaces
-- Larger software projects
-- Asset generation
-- Additional inference providers
-- More advanced automated testing
-- Improved long-running project coordination
-
-## Project status
-
-Experimental and under active development.
-
-Contributions, bug reports and suggestions are welcome.
+Experimental and under active development. Contributions, bug reports and suggestions are welcome.
 
 ## Licence
 

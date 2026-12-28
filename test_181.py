@@ -1,5 +1,6 @@
 import os,unittest
 import test_workspace_web as web
+import test_automatic_qa as q
 from test_workspace_web import tm,wb,ENTRY
 import qa_guard as g
 
@@ -39,7 +40,7 @@ class Guard(tm.TestCase):
         web.Web.files(self)
         self.client.post(self.url+"/git",json={"action":"commit","message":"base","version":self.history()["version"]}).raise_for_status()
         self.brief.update(automatic_qa=True,lock_html=False,smart_route=True,verbose=True)
-        return self.job([tm.output(dict(cases=[case(click)])),tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>")),tm.output(dict(cases=[answer]))])
+        return self.job([tm.output(dict(cases=[case(click)])),q.SCOPE,tm.output(dict(reads=[dict(path=ENTRY)])),wb.edit((ENTRY,"<p>B</p>","<p>C</p>")),tm.output(dict(cases=[answer]))])
     def test_pause(self):
         with tm.patch.object(tm.developer,"check",return_value=failure(click)):
             r=self.candidate(case(click))
@@ -48,11 +49,11 @@ class Guard(tm.TestCase):
         self.assertFalse(r["result"].get("dev_attempts"))
         self.assertEqual((self.root/ENTRY).read_text(),web.HTML)
     def test_recheck(self):
-        with tm.patch.object(tm.developer,"check",side_effect=[failure(click),dict(issues=[],qa_results=[dict(status="PASS")])]) as check:
+        with tm.patch.object(tm.developer,"check",side_effect=[q.PASS,q.PASS,failure(click),q.PASS,q.PASS]) as check:
             r=self.candidate(case(dict(click,label="Basic")))
         self.assertEqual(r["status"],"done",r["result"]["log"])
-        self.assertEqual(check.call_count,2)
-        self.assertEqual(check.call_args_list[0].args[0],check.call_args_list[1].args[0])
+        self.assertEqual(check.call_count,5)
+        self.assertEqual(check.call_args_list[2].args[0],check.call_args_list[3].args[0])
     @unittest.skipUnless(os.getenv("CHROMIUM_BIN"),"Requires Chromium")
     def test_live(self):
         import renderer

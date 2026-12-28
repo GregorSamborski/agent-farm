@@ -12,7 +12,7 @@ class Roles(tm.TestCase):
     history=w.Builds.history
     def test_pipeline(self):
         self.brief.update(automatic_qa=True,lock_html=False,manager="boss",architect="review",qa_model="backup",diagnostician="review")
-        replies=iter([tm.output(design),tm.plan(tm.ticket("Shop")),q.PLAN,w.EMPTY,w.edit(("index.html","",q.HTML)),tm.decision("accept"),tm.output(dict(decision="pass",reason="Final verdict"))])
+        replies=iter([tm.output(design),tm.plan(tm.ticket("Shop")),q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),tm.decision("accept"),tm.output(dict(decision="pass",reason="Final verdict"))])
         calls={}
         def gen(b,msg,data,plan):
             calls[plan]=(b.model,data)
@@ -22,6 +22,7 @@ class Roles(tm.TestCase):
         self.assertEqual(r["status"],"done",r["result"]["log"])
         self.assertEqual(calls["architecture"][0],"review")
         self.assertEqual(calls["qa_plan"][0],"backup")
+        self.assertEqual(calls["qa_scope"][0],"backup")
         self.assertEqual(calls["qa_final"][0],"review")
         self.assertEqual(calls["assign"][1]["workspace_context"]["advisory_architecture"],design)
         self.assertEqual(calls["ws_edit"][1]["advisory_architecture"],design)
@@ -37,7 +38,7 @@ class Roles(tm.TestCase):
         self.brief.update(automatic_qa=True,qa_model="backup",smart_route=True,lock_html=False)
         fail=dict(issues=[],qa_results=[dict(status="FAIL",detail="wrong gold")])
         with tm.patch.object(tm.developer,"check",side_effect=[fail,deepcopy(q.PASS)]):
-            r=self.job([q.PLAN,w.EMPTY,w.edit(("index.html","",q.HTML))])
+            r=self.job([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML))])
         self.assertEqual(r["status"],"paused")
         self.assertFalse(r["result"]["qa_rechecks"][0]["confirmed"])
         self.assertFalse(r["result"].get("dev_attempts"))

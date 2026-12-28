@@ -2,6 +2,68 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.29.3 - Local build memory
+
+- Share bounded local Markdown notes across manager, developers and reviewers.
+- Keep per-workspace or per-build-family summaries outside generated repositories.
+- Preserve the existing workspace memory and drop optional local notes first under context pressure.
+
+## 0.29.2 - Workspace context and memory
+
+- Select relevant accepted changes and lessons by ticket, symbols and ranked files. Reuse the repository map instead of repeating its import list.
+- Deduplicate tool matches and compact optional history for workspace read, tool and edit requests. Preserve writable snippets, line windows, acceptance criteria and locked paths. No extra model calls.
+- Report compact JSON payload bytes by role under context_stats, including comparison variants. Estimates exclude instructions, schemas and model-specific tokenization.
+
+## 0.29.1 - Tree-sitter workspace map
+
+- Index Python, JavaScript, JSX, TypeScript and TSX definitions, local imports and likely calls. Weight neighbours of relevant files. Use the same accepted head for all retries.
+- Reuse unchanged parses after a commit. Cap indexing at 600 files, 300000 bytes per file and 8 MB total. Map hints do not authorize writes. Fall back to the path inventory if the parser is unavailable.
+- Rebuild api, worker and scheduler for new Python packages.
+
+## 0.29.0 - Durable workspace checkpoints
+
+- Persist the pending patch, read coordinates, elapsed worker time and remaining repairs in the existing job record. Verify the saved base and replay in a fresh stage before running checks again.
+- Preserve time across worker redelivery. A configured automatic restart is a new pass. Force stop discards pending edits. No database migration.
+
+## 0.28.9 - Virtual browser time
+
+- Rebuild browser, worker, api and scheduler. Scenarios with advance install a fresh Playwright clock before navigation. Other cases retain real time.
+- Example step {"action":"advance","value":"30000"} runs 30 seconds of page timers and animation frames. Follow with an assertion. Limit 1800000 ms of explicit advances per scenario. In these cases wait and polling also follow virtual time. Trace virtual_ms includes a 150 ms warm-up.
+- Virtual time does not accelerate network, audio hardware, CSS animation or web workers. Expensive simulations may hit the real browser deadline and remain unverified.
+
+## 0.28.8 - Workspace QA Planner, Generator and Healer
+
+- Inspect the accepted page in offline Chromium and derive an evidence plan from ticket criteria. Cache observations within the job. Use HTML when the probe is unavailable.
+- Feed observed controls and objectives to scenario generation. Keep discovery out of acceptance evidence.
+- Apply bounded interaction and timing repairs during ticket checks as well as final QA. Protect saved regressions, assertion targets and values. Recheck revised cases against the base commit.
+
+## 0.28.7 - Workspace loop detection
+
+- Compare failed edits, repeated errors and alternating failures per ticket. Keep compact checkpoint history and reuse unchanged source excerpts.
+- Configure FARM_LOOP_STRATEGY (2), FARM_LOOP_SWITCH (3), FARM_LOOP_UNCHANGED (3) and FARM_LOOP_STALL (5) in .env. Strategy, switch and stall thresholds are ordered. A strict increase in passing assertions on the same suite resets the streak.
+- Escalation uses the existing restart and time budgets. With no remaining restart or diagnostician, the job pauses.
+
+## 0.28.6 - Browser baseline comparison
+
+- Compare scoped acceptance checks and final regressions with the locked work commit. Cache verified baseline rows per worker pass, commit, entry, game mode and exact case. Recheck revised tests.
+- Record before and after results in task JSON and TESTS.md. Route confirmed regressions to repair and keep unrelated existing failures in QA triage.
+
+## 0.28.5 - Worker checkpoint recovery
+
+- Initialize visual QA on every worker path, validate saved suites and clear stale candidate evidence when resuming interrupted edits. Preserve accepted commits and ticket history.
+
+## 0.28.4 - Workspace QA coverage and edit context
+
+- Check new browser cases against acceptance criteria before implementation. Preserve saved regression cases.
+- Share CSS normalization between worker and browser. Rebuild browser, api, scheduler and worker.
+- Add static call-site hints to edit and review requests. Limit retries for invalid numbered edits.
+
+## 0.28.3 - Workspace ticket QA
+
+- Assign browser cases to tickets and check applicable scenarios before publishing edits.
+- Flag hidden restart controls, conflicting reset values and weak canvas evidence.
+- Suspend ambiguous QA failures without developer penalties. Keep final regression checks.
+
 ## 0.28.2 - Workspace worker recovery
 
 - Recover saved workspace tickets and accepted commits after worker redelivery. Keep restart counts, QA history and model statistics. Pause on conflicting or dirty work trees.

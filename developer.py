@@ -439,6 +439,7 @@ def apply_patch(files, raw):
 
 
 import implementation_rules as rules
+import farm_memory
 
 class Ticket(BaseModel):
     directive: rules.Directive | None = None
@@ -677,7 +678,7 @@ def generate(b, instruction, data, plan=False):
 
 
 def last_action(plan,answer):
-    labels={"compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
+    labels={"qa_scope":"Checked ticket coverage","compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
         "assess":"Assessed stage","inspect":"Inspected source","review":"Reviewed changes",
         "patch":"Proposed edits","lines":"Proposed line edits","ws_read":"Selected source",
         "ws_edit":"Proposed edits","ws_lines":"Proposed line edits","choose":"Compared reports","independent":"Checked dependencies",
@@ -707,6 +708,13 @@ def _generate(b, instruction, data, plan=False):
     if isinstance(data,dict) and data.get("implementation_directive"):
         instruction += rules.REVIEW if plan=="review" else rules.WRITER
     instruction = team_instruction(b, instruction)
+    data=farm_memory.with_notes(data)
+    compact=False
+    if b.workspace:
+        import context_pack
+        if plan in context_pack.ROLES:
+            data=context_pack.pack(data,plan,b.context_tokens,b.output_tokens,instruction,call_state.get())
+            compact=True
     if plan in ("visual_plan","visual_review"):
         data=data.copy()
         images=data.pop("_images")
@@ -720,12 +728,15 @@ def _generate(b, instruction, data, plan=False):
         ),
         messages=[
             dict(role="system", content=instruction),
-            dict(role="user", content=json.dumps(data, ensure_ascii=False)),
+            dict(role="user", content=json.dumps(data, ensure_ascii=False,separators=(",",":") if compact else None)),
         ],
     )
     if plan in ("guard_review","appeal","ruling","coverage"):
         from review_guard import SCHEMAS
         args["format"]=SCHEMAS[plan].model_json_schema()
+    if plan=="qa_scope":
+        from qa_scope import Mapping
+        args["format"]=Mapping.model_json_schema()
     if plan=="compare":
         from experiments import Choice
         args["format"]=Choice.model_json_schema()
@@ -1189,12 +1200,26 @@ def build(key,text,attempt):
     token=call_job.set((key,attempt))
     disabled_token=unsupported_think.set(set())
     state_token=call_state.set(None)
+    memory_token=farm_memory.current.set("")
     try:
-        if json.loads(text).get("workspace"):
+        brief=json.loads(text)
+
+        def lookup(parent):
+            with j.engine.connect() as db:
+                raw=db.scalar(s.select(c.text).where(c.id==parent,c.agent=="developer"))
+                return json.loads(raw) if raw else None
+
+        project,notes=farm_memory.start(key,brief,lookup)
+        farm_memory.current.set(notes)
+        if brief.get("workspace"):
             import workspace_build
-            return workspace_build.run(key,Brief.model_validate_json(text),attempt)
-        return build_configured(key,text,attempt)
+            outcome=workspace_build.run(key,Brief.model_validate_json(text),attempt)
+        else:
+            outcome=build_configured(key,text,attempt)
+        farm_memory.finish(project,key,attempt,brief,outcome)
+        return outcome
     finally:
+        farm_memory.current.reset(memory_token)
         unsupported_think.reset(disabled_token)
         call_state.reset(state_token)
         call_job.reset(token)

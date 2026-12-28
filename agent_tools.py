@@ -48,7 +48,7 @@ def tests(root,progress=None):
     rows=report.get("qa_results") or []
     return dict(issues=report.get("issues",[])[:4],cases=[dict(name=c["name"],status=rows[i].get("status","UNVERIFIED"),detail=rows[i].get("detail","")[:160]) if i<len(rows) else dict(name=c["name"],status="UNVERIFIED") for i,c in enumerate(cases)])
 
-def explore(root,writer,payload,reads,state,progress,step):
+def explore(root,writer,payload,reads,state,progress,step,cache=None):
     import developer as d,workspace_build as w
     paths=payload["tree"]["paths"]
     seen=set()
@@ -67,7 +67,7 @@ def explore(root,writer,payload,reads,state,progress,step):
         progress("Workspace tool · "+a.action,writer.model,"Developer")
         try:
             if a.action=="read":
-                part=w.excerpts(root,w.Selection(reads=[w.Read(path=a.path,find=a.query)]),paths)[0]
+                part=w.excerpts(root,w.Selection(reads=[w.Read(path=a.path,find=a.query)]),paths,cache)[0]
                 if not any(x["path"]==part["path"] and x["offset"]==part["offset"] for x in reads):
                     reads.append(part)
                     while sum(len(x["text"]) for x in reads)>18000 or len(reads)>10:reads.pop(0)
