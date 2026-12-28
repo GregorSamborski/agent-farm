@@ -52,15 +52,17 @@ def route_canvas(b, state, ticket, suite, scoped):
         return scoped
     candidates = {id(c) for c in scoped}
     moved = {}
+    smoke = set()
     ambiguous = sum(x.get("tag") == "button" for x in blueprint.get("visible", [])) > 1
     for case in suite[state.get("qa_previous", 0):]:
         steps = case["steps"]
         if (id(case) in candidates and steps and steps[-1]["action"] in ("drawn", "changed_canvas")
                 and all(s["action"] in ("click", "key", "wait", "advance") for s in steps[:-1])):
+            smoke.add(case["name"])
             if ambiguous and any(s["action"] == "click" and s.get("selector") == "button"
                                  and not s.get("label") for s in steps):
                 moved[id(case)] = case["name"]
-    if not moved:
+    if not smoke:
         return scoped
     suite[:] = [c for c in suite if id(c) not in moved]
     state["qa_cases"] = suite
@@ -70,7 +72,7 @@ def route_canvas(b, state, ticket, suite, scoped):
         pending.append(dict(name=check, status="UNVERIFIED", detail="Manual verification required"))
     state["log"].append("QA · canvas activity alone cannot prove visual appearance · requiring frame review")
     for row in state.get("qa_coverage", []):
-        if any(c.get("name") in moved.values() for c in row.get("cases", [])):
+        if any(c.get("name") in smoke for c in row.get("cases", [])):
             row["status"] = "partial"
     return [c for c in scoped if id(c) not in moved]
 
