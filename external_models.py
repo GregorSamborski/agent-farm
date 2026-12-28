@@ -6,28 +6,37 @@ from urllib.parse import urlsplit
 import httpx
 
 PREFIX = "external:"
+GEMINI = "gemini-api::"
+GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT = "https://api.openai.com/v1"
 
 
 def models():
-    names = (s.strip() for s in os.getenv("FARM_EXTERNAL_MODELS", "").split(","))
-    return list(dict.fromkeys(PREFIX + s for s in names
+    return _configured(PREFIX, "FARM_EXTERNAL_MODELS") + _configured(GEMINI, "FARM_GEMINI_MODELS")
+
+
+def _configured(prefix, setting):
+    names = (s.strip() for s in os.getenv(setting, "").split(","))
+    return list(dict.fromkeys(prefix + s for s in names
                 if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,150}", s)
                 and not s.endswith((":cloud", "-cloud"))))
 
 
 def external(model):
-    return bool(model and model.startswith(PREFIX))
+    return bool(model and model.startswith((PREFIX, GEMINI)))
 
 
 def chat(args, timeout):
     model = args["model"]
     if model not in models():
         raise RuntimeError("External model is disabled or no longer configured")
-    key = os.getenv("FARM_EXTERNAL_API_KEY", "").strip()
+    google = model.startswith(GEMINI)
+    prefix = GEMINI if google else PREFIX
+    setting = "FARM_GEMINI_API_KEY" if google else "FARM_EXTERNAL_API_KEY"
+    key = os.getenv(setting, "").strip()
     if not key:
-        raise RuntimeError("Missing FARM_EXTERNAL_API_KEY on worker")
-    base = (os.getenv("FARM_EXTERNAL_BASE_URL") or DEFAULT).rstrip("/")
+        raise RuntimeError(f"Missing {setting} on worker")
+    base = GOOGLE if google else (os.getenv("FARM_EXTERNAL_BASE_URL") or DEFAULT).rstrip("/")
     try:
         url = urlsplit(base)
         valid = (url.scheme == "https" and url.hostname and url.username is None
@@ -47,8 +56,8 @@ def chat(args, timeout):
                 parts.append({"type": "image_url", "image_url": {
                     "url": f"data:image/{mime};base64,{image}"}})
             message["content"] = parts
-    body = dict(model=model[len(PREFIX):], messages=messages,
-                max_completion_tokens=args["options"]["num_predict"])
+    body = dict(model=model[len(prefix):], messages=messages)
+    body["max_tokens" if google else "max_completion_tokens"] = args["options"]["num_predict"]
     if isinstance(args.get("format"), dict):
         body["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "farm_reply", "schema": args["format"]}}

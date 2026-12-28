@@ -1,8 +1,21 @@
 # External models in Developer
 
-Build roles can use one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
+Build roles can use Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat, benchmarks and model management stay local.
 
-## Setup
+## Google Gemini
+
+Get a [Gemini API key](https://aistudio.google.com/apikey). Add these two entries to the ignored host .env file. Use a model ID available to your key without the models/ prefix. Separate multiple IDs with commas.
+
+```dotenv
+FARM_GEMINI_API_KEY=replace-with-google-key
+FARM_GEMINI_MODELS=replace-with-model-id
+```
+
+Drain active jobs, then run `docker compose up -d --build api worker`. Refresh Developer and choose **Google Gemini** for a role. Start with one small, non-sensitive task. Monitor usage and quotas in Google AI Studio. To disable Gemini, clear both entries and recreate the services.
+
+The worker uses [Google's Chat Completions endpoint](https://ai.google.dev/gemini-api/docs/openai) with max_tokens. No OpenAI key or custom URL is needed. The generic provider settings below do not affect Gemini. API clients should use the exact alias returned by GET /developer/models (gemini-api:: followed by the model ID). Choose a model supporting JSON Schema output for structured tasks and image input for visual QA. Test each workflow because supported schemas and model limits vary.
+
+## Other Chat Completions providers
 
 After setup, edit the ignored .env file on the host. Keep existing settings. Replace the sample values and restrict access to the file.
 
