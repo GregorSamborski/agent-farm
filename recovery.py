@@ -84,12 +84,19 @@ def tracked_post(state,b,args,timeout):
 
 def request(b,args,timeout):
     import developer as d
+    import external_models
     state=d.call_state.get()
     for attempt in range(2):
         remaining=b.minutes*60-(time.time()-state["started"]) if state and b.workspace and "started" in state else timeout
         if remaining<=0:raise TimeoutError("Build time budget exhausted before model call")
         try:
             response=tracked_post(state,b,args,min(timeout,remaining))
+            if response.status_code == 500 and not external_models.external(args.get("model")):
+                if not (b.workspace and b.autonomy and state) or attempt:
+                    return response
+                state["log"].append("Ollama HTTP 500 · retrying local inference once")
+                time.sleep(1)
+                continue
             if response.status_code not in (502,503,504):return response
             response.raise_for_status()
         except (httpx.TimeoutException,httpx.NetworkError,httpx.HTTPStatusError) as exc:
