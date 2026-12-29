@@ -14,6 +14,29 @@ class Blocked(InterruptedError):
     """No reliable evidence against the candidate."""
 
 
+class RetryQA(Blocked):
+    """Only invalid drafts and missing observations can replay a checkpoint."""
+
+
+class InvalidDraft(RetryQA):
+    pass
+
+
+def schedule_recheck(b,state,t,exc,repairs):
+    """Reserve one bounded QA retry per failure type and ticket."""
+    if not b.autonomy or not repairs or not state.get("workspace_checkpoint",{}).get("candidate"):
+        return False
+    action="replan" if isinstance(exc,InvalidDraft) else "observe"
+    history=t.setdefault("qa_recovery",{})
+    if action in history:
+        return False
+    history[action]=str(exc)[:400]
+    if action=="replan":
+        t.pop("qa_plan_attempted",None)
+    state["log"].append("QA recovery · "+action+" · same candidate, original assertions retained")
+    return True
+
+
 def words(s):
     return set(re.findall(r"\w{3,}", s.lower())) - STOP
 
@@ -118,10 +141,10 @@ def problem(case, ctx):
     return "restart initially hidden; establish visibility before clicking" if hidden else ""
 
 
-def block(state, reason):
+def block(state, reason, error=Blocked):
     state["qa_owner"] = "QA"
     state["log"].append("QA blocked · "+reason[:400])
-    raise Blocked("QA · "+reason[:400]+" · candidate not committed, developer score unchanged")
+    raise error("QA · "+reason[:400]+" · candidate not committed, developer score unchanged")
 
 
 def validate(state, cases, bundle, entry):
@@ -135,12 +158,14 @@ def validate(state, cases, bundle, entry):
         block(state, bad[0]["name"]+": "+bad[0]["detail"])
 
 
-def classify(b,state,t,cases,report,progress,last):
+def classify(b,state,t,cases,report,progress,last,dispute=None):
     if report.get("issues"):
         return
     rows = report.get("qa_results") or []
     if len(rows)!=len(cases) or any(r.get("status") not in ("PASS","FAIL") for r in rows):
-        block(state,"missing or inconclusive browser evidence")
+        # Never turn an observed failure into a pass by rerunning it.
+        retryable=len(rows)<=len(cases) and all(r.get("status") in ("PASS","UNVERIFIED") for r in rows)
+        block(state,"missing or inconclusive browser evidence",RetryQA if retryable else Blocked)
     changes=report.get("qa_transitions") or []
     failed=[]
     regression=False
@@ -165,6 +190,8 @@ def classify(b,state,t,cases,report,progress,last):
         packet = dict(brief=b.prompt,task=t["task"],acceptance=t["check"],final=last,comparison=t.get("qa_comparison"),
                       failures=[dict(case=c,detail=str(r.get("detail",""))[:500],
                                      trace=r.get("trace",[])[-3:]) for c,r in group])
+        if dispute:
+            packet["disputed_diagnosis"]=dispute
         try:
             verdict = review_guard.coverage(cfg,
                 "One check per failure in order. proven=true ONLY for a clear product defect "
@@ -264,6 +291,9 @@ def prepare(b,state,t,number,suite,bundle,entry,progress):
     data = dict(task=t["task"],acceptance=t["check"],ticket=number,
                 html=base64.b64decode(bundle[entry]["data"]).decode(errors="replace")[:6000],
                 startLives=sorted(ctx[1]),invalid=[dict(case=c,reason=p) for c,p in bad[:6]])
+    if t.get("qa_recovery",{}).get("replan"):
+        data["previous_plan_error"]=t["qa_recovery"]["replan"]
+        data["recovery"]="Choose a different valid interaction strategy. Preserve every original goal."
     if state.get("qa_blueprint"):
         data["baseline_controls"]=state["qa_blueprint"].get("visible",[])
     if assigned and not bad:
@@ -282,22 +312,25 @@ def prepare(b,state,t,number,suite,bundle,entry,progress):
         plan = _ticket_plan(d.generate,cfg,msg,data,state)
     except ValidationError as exc:
         err = exc.errors(include_input=False, include_url=False)[0]
-        block(state, "invalid ticket plan: " + ".".join(map(str, err["loc"])) + " · " + err["msg"][:100])
-    except (ValueError,RuntimeError) as exc:
+        block(state, "invalid ticket plan: " + ".".join(map(str, err["loc"])) + " · " + err["msg"][:100],InvalidDraft)
+    except ValueError as exc:
+        block(state,"invalid ticket plan: "+str(exc)[:120],InvalidDraft)
+    except RuntimeError as exc:
         block(state,"invalid ticket plan: "+str(exc)[:120])
     if len(plan.cases)!=(len(bad) or 1):
-        block(state,"wrong ticket plan length")
+        block(state,"wrong ticket plan length",InvalidDraft)
     if "qa_coverage" in state:
         import qa_scope
         fresh=[c.model_dump(exclude_defaults=True) for c in plan.cases]
         executable=[c for c in fresh if not problem(c,ctx)]
-        for row in qa_scope.evaluate(b,[t],executable,progress):
+        assessed=qa_scope.evaluate(b,[t],executable,progress)
+        for row in assessed:
             if row.evidence=="unrelated":
-                block(state,"unrelated replacement: "+row.reason)
-            if row.evidence=="partial":
-                t["qa_gap"]="partial"
-            else:
-                t.pop("qa_gap",None)
+                block(state,"unrelated replacement: "+row.reason,InvalidDraft)
+        if any(row.evidence=="partial" for row in assessed):
+            t["qa_gap"]="partial"
+        elif assessed:
+            t.pop("qa_gap",None)
     t["qa_plan_attempted"] = True
     for i,case in enumerate(plan.cases):
         item=case.model_dump(exclude_defaults=True)
