@@ -10,6 +10,7 @@ class Match(BaseModel):
     ticket:int
     evidence:Literal["direct","partial","unrelated"]
     reason:str=Field(min_length=1,max_length=240)
+    observation:Literal["presence","value","appearance","other"]="other"
 
 
 class Mapping(BaseModel):
@@ -25,6 +26,8 @@ def evaluate(b,tickets,cases,progress):
             "Use direct only if assertions prove the whole acceptance criterion. Partial requires "
             "a concrete observable subset. Unrelated means no relevant evidence, including startup, "
             "generic canvas movement or observations of unrelated controls. For unrelated use ticket 0. "
+            "Classify the required observation, not the action: presence for visibility alone, "
+            "value for a specific result, appearance for a visual comparison, other otherwise. "
             "Give the missing evidence or reason in one sentence.")
     out=[]
     for start in range(0,len(cases),6):
@@ -73,9 +76,17 @@ def evaluate(b,tickets,cases,progress):
         for c,row in zip(group,rows):
             if row.evidence=="unrelated":continue
             t=tickets[row.ticket-1]
+            # A static presence probe with no action and no direct goal
+            # establishes startup only. Preserve the saved suite separately.
+            if (row.evidence=="partial" and row.observation!="presence" and
+                    c["steps"] and all(step["action"]=="visible" for step in c["steps"])):
+                row.evidence="unrelated"
+                row.reason="Static presence alone supplies no evidence for this criterion"
+                continue
             # Seeing a status element says nothing about internal object state.
             if (row.evidence == "direct" and
-                    not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I)
+                    row.observation!="presence" and
+                    (row.observation!="other" or not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I))
                     and c["steps"] and c["steps"][-1]["action"] == "visible"
                     and all(step["action"] in ("click","hover","fill","select","key","advance","wait","visible")
                             for step in c["steps"])):
@@ -107,6 +118,8 @@ def preflight(b,state,tickets,suite,progress):
         names.add(c["name"])
         keep.append(c)
         bindings[c["name"]]=tickets[m.ticket-1]["task"]
+        if m.observation=="appearance":
+            tickets[m.ticket-1]["requires_frames"]=True
         row=coverage[m.ticket-1]
         row["cases"].append(dict(name=c["name"],reason=m.reason))
         if row["status"]!="direct":row["status"]=m.evidence
