@@ -53,7 +53,7 @@ class TicketTests(unittest.TestCase):
                        dict(qa_results=[dict(status="FAIL"),dict(status="PASS")]),print,True)
     def test_dispute(self):
         for proven in (True,False):
-            guard=NS(ask=lambda *a:NS(checks=[NS(proven=proven,reason="reason")]))
+            guard=NS(coverage=lambda *a:NS(checks=[NS(proven=proven,reason="reason")]))
             with patch.dict("sys.modules",review_guard=guard):
                 def run():
                     q.classify(config,self.state,self.tickets[1],[good],

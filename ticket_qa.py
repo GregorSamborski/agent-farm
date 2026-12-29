@@ -166,15 +166,13 @@ def classify(b,state,t,cases,report,progress,last):
                       failures=[dict(case=c,detail=str(r.get("detail",""))[:500],
                                      trace=r.get("trace",[])[-3:]) for c,r in group])
         try:
-            verdict = review_guard.ask(cfg,"coverage",
+            verdict = review_guard.coverage(cfg,
                 "One check per failure in order. proven=true ONLY for a clear product defect "
                 "against this task or demonstrated regression. Check reachability from a fresh "
                 "page, selector, timing, expected value and task ownership. For an unrelated "
-                "failure, invalid test, or uncertainty return false and explain.",packet)
+                "failure, invalid test, or uncertainty return false and explain.",packet,state["log"])
         except InterruptedError as exc:
             block(state,str(exc))
-        if len(verdict.checks)!=len(group):
-            block(state,"incomplete failure classification")
         for (c,_), decision in zip(group,verdict.checks):
             if not decision.proven:
                 block(state,c["name"]+": "+decision.reason)
@@ -196,7 +194,8 @@ def stage(b,state,t,cases,bundle,entry,progress,comparison=None):
     validate(state,cases,bundle,entry)
     specialists.confirm(b,state,cases,report,bundle,entry,progress)
     if comparison:comparison.compare(state,t,cases,report,prior)
-    local = dict(qa_cases=cases,log=state["log"])
+    local = dict(qa_cases=cases,log=state["log"],tickets=[t],
+                 qa_bindings={case["name"]:t["task"] for case in cases})
     errors = auto.results(local,report)
     t["ticket_qa"] = dict(results=local["qa_results"])
     classify(b,state,t,cases,report,progress,False)
@@ -277,7 +276,7 @@ def prepare(b,state,t,number,suite,bundle,entry,progress):
            "No pseudo-classes, text operators, commas or sibling combinators. "
            "For repeated buttons use selector button and label with exact visible text for click or hover. "
            "Verify prerequisites before clicking hidden controls. "
-           "Wait alone is not proof. Require a specific final assertion. Do not weaken goals or "
+           "For internal properties test concrete observable effects. A visible status element alone cannot prove values. Wait alone is not proof. Require a specific final assertion. Do not weaken goals or "
            "invent controls. For unsupported cases use manual. No JS.")
     try:
         plan = _ticket_plan(d.generate,cfg,msg,data,state)
