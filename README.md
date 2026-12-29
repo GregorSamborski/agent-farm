@@ -223,6 +223,31 @@ loop can try one new diagnosed strategy within the remaining repair budget.
 Look for QA recovery and Loop guard entries in the build log. Missing proof,
 unresolved disputes and checkpoint mismatches can still pause the build.
 
+## Local inference recovery
+
+Workspace treats Context tokens as a ceiling. Local visual planning and review
+start at 8192 tokens and can grow for larger inputs. Coding keeps the configured
+context unless a memory error leads to a smaller suitable setting. Prompt size
+is estimated, so this cannot guarantee a fit on every GPU.
+
+**Inference diagnostics** shows recent model, operation, context and recovery
+events with the project result. An HTTP 500 alone does not confirm GPU exhaustion.
+The worker uses the error returned by the endpoint, without access to Docker logs.
+It can distinguish reported GPU, host and unspecified memory failures.
+
+With autonomy enabled, a memory failure can trigger a smaller context, then
+640px and 448px images. Local visual HTTP 500 responses also permit smaller
+payloads. If necessary, visual review uses adjacent pairs with original frame
+numbers and can try one other selected local vision model. A pair must prove the
+entire target for a pass. Contradictions take priority. No automatic external
+provider switch occurs.
+
+The existing database stores successful recovery settings by installation,
+model, task type and image count, never prompts or images in the profile.
+Profiles expire for reuse after 30 days. Set FARM_HARDWARE_PROFILE in .env to
+a different name after changing hardware or replacing a model under the same
+tag, then recreate the worker. No new setting is required for a single host.
+
 ## Troubleshooting
 
 ```bash

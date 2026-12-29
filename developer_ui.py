@@ -109,8 +109,8 @@ main>*{min-width:0}
 <small>Requires autonomous diagnosis. Up to two handoff decisions and one manager ruling per incident.</small>
 <small>Uses extra model calls after failures. Select a different Final reviewer for independent diagnosis. Diagnostics may contain code.</small>
 <label>Output tokens per model call<select id="outputTokens"><option value="0">Auto · role defaults</option><option>4096</option><option>6144</option><option>8192</option><option>12288</option><option>16384</option></select></label>
-<label>Context tokens<select id="contextTokens"><option>8192</option><option selected>16384</option><option>32768</option><option>65536</option><option value="131072">131072 (128K, experimental)</option></select></label>
-<small>Manual output capped at half the context. 128K increases memory demand. Output remains capped at 16384.</small>
+<label>Maximum context tokens<select id="contextTokens"><option>8192</option><option selected>16384</option><option>32768</option><option>65536</option><option value="131072">131072 (128K, experimental)</option></select></label>
+<small>Local Workspace roles can use smaller contexts. Manual output capped at half the context. 128K increases memory demand. Output remains capped at 16384.</small>
 <label><input id="adaptive" type="checkbox" checked> Adaptive budgets</label>
 <small>Short tool calls, focused stages and one bounded output retry. Output is a ceiling.</small>
 <label><input type="checkbox" id="autoSplit" checked> Split oversized stages</label>
@@ -732,6 +732,15 @@ if(r.diagnosis){
   const n=r.next_team;
   add(diag,'small','Developer · '+n.model+' | Foreman (Sztygar) · '+(n.manager||'Off')+' | Review · '+(n.reviewer||'Off'));
 
+ }
+}
+if(r.resource_events?.length){
+ const box=add(o,'section','','activity');
+ add(box,'b','Inference diagnostics');
+ for(const e of r.resource_events.slice(-5)){
+  const resumed=e.action==='Inference resumed';
+  add(box,'p',[e.model,e.stage,e.status?'HTTP '+e.status:'',e.context?e.context+' ctx':''].filter(Boolean).join(' · '));
+  add(box,'div',resumed?e.action:e.message+' '+e.action,resumed?'':'failed');
  }
 }
 const liveAction=t.status==='running'&&t.error!=='Force stop requested'&&!!r.activity;
