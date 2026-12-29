@@ -223,6 +223,26 @@ loop can try one new diagnosed strategy within the remaining repair budget.
 Look for QA recovery and Loop guard entries in the build log. Missing proof,
 unresolved disputes and checkpoint mismatches can still pause the build.
 
+## Workspace model compatibility
+
+When a model returns native function calls instead of JSON content at the
+file selection or exploration stage, the worker translates recognized read
+and lookup requests into the same validated workspace operations. Unknown
+functions never run. Streaming Ollama and compatible external responses are
+supported. The log distinguishes tool calls from empty text replies.
+
+Browser planners can select observed controls by temporary references such
+as `@1`. The worker resolves them to element IDs or unique button captions
+before validation. References are local to the observation. Saved scenarios
+continue to use ordinary selectors. Canvas clicks retain their coordinates.
+
+With Adaptive budgets enabled, a local model that exhausts a higher thinking
+level and returns a schema-valid edit on LOW can start future edits on LOW.
+This records response format success, not acceptance of the patch. Profiles
+are separate for line edits and search/replace, by hardware namespace, model
+and requested thinking level. They use the same 30-day expiry as inference
+profiles. Disable Adaptive budgets to keep the configured initial level.
+
 ## Local inference recovery
 
 Workspace treats Context tokens as a ceiling. Local visual planning and review
