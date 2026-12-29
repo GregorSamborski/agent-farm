@@ -23,6 +23,9 @@ engine = s.create_engine(
 import build_metrics
 meta = s.MetaData()
 build_measurements = build_metrics.schema(meta)
+inference_profiles = s.Table("inference_profiles",meta,
+    s.Column("id",s.String,primary_key=True),s.Column("settings",s.JSON,nullable=False),
+    s.Column("updated",s.BigInteger,nullable=False))
 tasks = s.Table(
     "tasks",
     meta,
