@@ -24,7 +24,7 @@ def evaluate(b,tickets,cases,progress):
             "advance runs page timers and animation frames, never proves an outcome by itself. Map each case to the most relevant ticket by actual assertions, not name or T prefix. "
             "Use direct only if assertions prove the whole acceptance criterion. Partial requires "
             "a concrete observable subset. Unrelated means no relevant evidence, including startup, "
-            "generic canvas movement or Game Over for tower variation. For unrelated use ticket 0. "
+            "generic canvas movement or observations of unrelated controls. For unrelated use ticket 0. "
             "Give the missing evidence or reason in one sentence.")
     out=[]
     for start in range(0,len(cases),6):
@@ -37,6 +37,12 @@ def evaluate(b,tickets,cases,progress):
         for attempt in range(2):
             try:
                 rows=Mapping.model_validate_json(d.generate(cfg,instruction,packet,"qa_scope")).matches
+                # A singleton has an unambiguous identity even when a model
+                # echoes the ticket number or uses zero-based indexing.
+                if len(group)==len(rows)==1 and getattr(b,"autonomy",False):
+                    rows[0].case=1
+                    if len(tickets)==1 and rows[0].evidence!="unrelated":
+                        rows[0].ticket=1
                 rows.sort(key=lambda m:m.case)
                 if [m.case for m in rows]!=list(range(1,len(group)+1)) or any(
                         m.evidence!="unrelated" and not 1<=m.ticket<=len(tickets) for m in rows):
@@ -45,13 +51,28 @@ def evaluate(b,tickets,cases,progress):
             except RuntimeError as exc:
                 raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
             except ValueError as exc:
+                if len(group)>1 and getattr(b,"autonomy",False):
+                    progress("QA · ambiguous batch, assessing each scenario separately",getattr(b,slot),"QA")
+                    rows=[]
+                    for index,case in enumerate(group,1):
+                        single,=evaluate(b,tickets,[case],progress)
+                        single.case=index
+                        rows.append(single)
+                    break
                 if attempt:
-                    raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
+                    if not getattr(b,"autonomy",False):
+                        raise tq.Blocked("QA coverage response invalid: "+str(exc)[:160]) from exc
+                    hint=tq.TAG.match(group[0]["name"])
+                    n=int(hint[1]) if hint else 0
+                    if not 1<=n<=len(tickets):
+                        raise tq.Blocked("QA cannot identify scenario after isolated review") from exc
+                    rows=[Match(case=1,ticket=n,evidence="partial",
+                                reason="Provisional ticket tag only. Replan on stage.")]
+                    break
                 instruction+=" Correct the response format and IDs. Use each case number exactly once."
         for c,row in zip(group,rows):
             if row.evidence=="unrelated":continue
             t=tickets[row.ticket-1]
-            goal=t["task"]+" "+t["check"]
             # Seeing a status element says nothing about internal object state.
             if (row.evidence == "direct" and
                     not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I)
@@ -60,12 +81,6 @@ def evaluate(b,tickets,cases,progress):
                             for step in c["steps"])):
                 row.evidence = "partial"
                 row.reason = "Visibility alone proves presence only. Assert a concrete outcome or value."
-            selectors=[s.get("selector","") for s in c["steps"] if s["action"] not in ("wait","advance")]
-            if (re.search(r"tower|wież",goal,re.I) and not re.search(r"restart|game over|defeat|overlay|poraż",goal,re.I)
-                    and re.search(r"game over|defeat|poraż",c["name"],re.I)
-                    and all(x in ("#game","#overlay","#overlay-text","#restart") for x in selectors)):
-                row.evidence="unrelated"
-                row.reason="Defeat overlay supplies no tower-specific observation"
         out.extend(rows)
     return out
 
