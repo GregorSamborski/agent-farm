@@ -81,3 +81,21 @@ class Recovery(unittest.TestCase):
         self.assertEqual(result["tickets"][0]["tries"],1)
         self.assertEqual(len(result["commits"]),1)
         self.assertIn("observe",result["tickets"][0]["qa_recovery"])
+
+    def test_stalled_worker_uses_new_plan(self):
+        import test_workspace_build as wb
+        import test_manager as tm
+        import loop_guard
+        from test_recovery import advice
+        wb.Builds.setUp(self)
+        self.start=lambda:wb.Builds.start(self)
+        self.brief.update(reviewer="review",autonomy=True,repairs=1)
+        limits=dict(loop_guard.limits(),stall=1)
+        with patch.object(loop_guard,"limits",return_value=limits):
+            result=wb.Builds.job(self,[wb.EMPTY,wb.edit(("x.py","","x=1")),
+                tm.review("amount incorrect"),advice(),wb.EMPTY,
+                wb.edit(("x.py","","x=2")),tm.review()])["result"]
+        self.assertTrue(result["passed"],result["log"])
+        self.assertEqual(result["tickets"][0]["cycle_replan"],"REPLAN")
+        self.assertIn("one diagnosed replan",str(result["log"]))
+        self.assertEqual((self.root/"x.py").read_text(),"x=2")
