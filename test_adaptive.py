@@ -33,7 +33,8 @@ class Adaptive(tm.TestCase):
     def test_budget(self):
         b=tm.developer.Brief(**self.brief,adaptive=True,context_tokens=65536,output_tokens=16384,thinking=dict(model="high"))
         calls=[]
-        def request(b,args,timeout):
+        def request(b,args,timeout,stage=None):
+            self.assertEqual(stage,op)
             calls.append(deepcopy(args))
             return httpx.Response(200,request=httpx.Request("POST","http://test"),json=dict(done_reason="length" if len(calls)==1 else "stop",message=dict(content="{}")))
         with tm.patch("recovery.request",request),tm.patch.object(tm.developer,"thinking_modes",return_value=["off","low","high"]):
