@@ -291,6 +291,12 @@ def test_project(pw, files, game=False, entry=None, cases=None):
         ):
             errors.append("Empty page after startup")
         shot = page.screenshot(type="jpeg", quality=78)
+        # Visual QA may run without a browser suite. Snapshot controls before
+        # any startup probes can change the state depicted in the screenshot.
+        controls = page.evaluate("""() => Array.from(document.querySelectorAll('button,canvas,input,select,textarea,a[id]'))
+          .filter(e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible')
+          .slice(0,32).map(e=>({tag:e.tagName,id:e.id.slice(0,80),
+            text:e.tagName==='BUTTON' ? e.innerText.slice(0,160) : ''}))""") if entry and not cases else []
 
         def overlaps():
             return page.evaluate("""() => {
@@ -344,7 +350,7 @@ def test_project(pw, files, game=False, entry=None, cases=None):
         if page.url != entry_url:
             errors.append("Unexpected navigation")
         return {
-            "observed": page.evaluate("""() => Array.from(document.querySelectorAll('[id],button,canvas,[role]')).filter(e=>e.getClientRects().length).slice(0,32).map(e=>({tag:e.tagName,id:e.id.slice(0,80),text:(e.innerText||'').slice(0,160)}))""") if cases else [],
+            "observed": page.evaluate("""() => Array.from(document.querySelectorAll('[id],button,canvas,[role]')).filter(e=>e.getClientRects().length).slice(0,32).map(e=>({tag:e.tagName,id:e.id.slice(0,80),text:(e.innerText||'').slice(0,160)}))""") if cases else controls,
             "qa_results": run_cases(browser,route,entry_url,cases) if cases and not errors else [],
             "after": base64.b64encode(after).decode() if after else "",
             "issues": errors[:6],

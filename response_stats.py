@@ -31,6 +31,11 @@ def record(state,model,plan,attempt,args,response,out):
             try:shape="json:"+type(json.loads(text)).__name__
             except (ValueError,RecursionError):shape="invalid-json"
     elif isinstance(text,str) and shape!="missing":shape="whitespace" if text else "empty"
+    calls=msg.get("tool_calls") if isinstance(msg,dict) else None
+    if (isinstance(calls,list) and calls and shape in ("missing","empty","whitespace","non-text")
+            and all(isinstance(c,dict) and isinstance(c.get("function"),dict)
+                    and c["function"].get("name") for c in calls)):
+        shape="tool_calls"
     row=dict(model=model,stage=str(plan),attempt=attempt+1,stream=streamed,http=response.status_code,
              reason=reason,shape=shape,think=args.get("think","default"),limit=args["options"]["num_predict"],
              **stats)
@@ -39,7 +44,7 @@ def record(state,model,plan,attempt,args,response,out):
     history=state.setdefault("response_diagnostics",[])
     history.append(row)
     del history[:-200]
-    if attempt or reason=="length" or shape in ("missing","non-text","empty","whitespace","invalid-json"):
+    if attempt or reason=="length" or shape in ("missing","non-text","empty","whitespace","invalid-json","tool_calls"):
         state.setdefault("log",[]).append(
             f"Reply · {model} · {plan} #{attempt+1} · {shape} · content={stats.get('content',0)} chars"
             f" · thinking={stats.get('thinking',0)} chars · tools={stats.get('tool_calls',0)}"

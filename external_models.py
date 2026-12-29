@@ -150,13 +150,15 @@ def chat(args, timeout, zero=False):
             choice = data["choices"][0]
             limited = choice.get("finish_reason") == "length"
             content = choice["message"].get("content")
-        if not limited and (not isinstance(content, str) or not content.strip()):
+        calls=choice["message"].get("tool_calls") if prefix!=CLAUDE and not limited else None
+        if not calls and not limited and (not isinstance(content, str) or not content.strip()):
             raise ValueError
         usage = data.get("usage") or {}
         result = dict(message={"content": "" if limited else content},
                       done_reason="length" if limited else "stop",
                       prompt_eval_count=usage.get("input_tokens" if prefix == CLAUDE else "prompt_tokens", 0),
                       eval_count=usage.get("output_tokens" if prefix == CLAUDE else "completion_tokens", 0))
+        if calls:result["message"]["tool_calls"]=calls
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         raise RuntimeError("Invalid or empty external model reply") from None
     return httpx.Response(200, json=result, request=httpx.Request("POST", "https://external.invalid"))
