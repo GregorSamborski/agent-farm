@@ -864,7 +864,7 @@ def _generate(b, instruction, data, plan=False):
     if value is not None:
         args["think"]=value
     for attempt in range(2):
-        resp=recovery.request(b,args,b.model_timeout if b.workspace else 600)
+        resp=recovery.request(b,args,b.model_timeout if b.workspace else 600,stage=plan)
         if (resp.status_code == 400 and "think" in args
                 and re.search(r"\bthink(?:ing)?\b",resp.text,re.I)
                 and re.search(r"unsupported|not support|doesn't support|invalid|unknown|not allowed|must be|cannot unmarshal|not available",resp.text,re.I)):
@@ -873,7 +873,7 @@ def _generate(b, instruction, data, plan=False):
             if state is not None:
                 state["log"].append("Thinking rejected · retry without think · "+b.model)
                 state.get("activity",{}).update(thinking=None)
-            resp=recovery.request(b,args,b.model_timeout if b.workspace else 600)
+            resp=recovery.request(b,args,b.model_timeout if b.workspace else 600,stage=plan)
             if resp.is_success and unsupported_think.get() is not None:
                 unsupported_think.get().add(b.model)
         resp.raise_for_status()
@@ -884,6 +884,8 @@ def _generate(b, instruction, data, plan=False):
         if out.get("done_reason")!="length":
             content=(out.get("message") or {}).get("content")
             if isinstance(content,str) and content.strip():return content.strip()
+            import inference_profile as ip
+            ip.notify(call_state.get(),b.model,plan,"empty","No output" if attempt or not b.workspace else "Retrying once")
             if not b.workspace or attempt:
                 raise ValueError("Empty model response from "+b.model+" during "+str(plan))
             state=call_state.get()
