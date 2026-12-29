@@ -36,6 +36,7 @@ def chat(client,b,args,timeout,state):
     from response_stats import collect
     counts={}
     chunks=[]
+    calls=[]
     try:
         with httpx.stream("POST",URL,json=dict(args,stream=True),timeout=timeout) as response:
             if not response.is_success:
@@ -50,12 +51,15 @@ def chat(client,b,args,timeout,state):
                 if obj.get("error"):raise ValueError("Ollama: "+str(obj["error"])[:240])
                 collect(counts,obj.get("message"))
                 message=obj.get("message") or {}
+                if isinstance(message.get("tool_calls"),list):
+                    calls.extend(message["tool_calls"])
                 text=message.get("content") or ""
                 if text:
                     chunks.append(text)
                     emit(client,text)
                 if obj.get("done") is True:
                     obj["message"]=dict(message,content="".join(chunks))
+                    if calls:obj["message"]["tool_calls"]=calls
                     count=obj.get("eval_count")
                     duration=obj.get("eval_duration")
                     speed=f"{count*1e9/duration:.1f}" if isinstance(count,int) and isinstance(duration,int) and duration>0 else "?"
