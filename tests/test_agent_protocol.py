@@ -34,6 +34,15 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):protocol.resolve(raw.replace("@2","@9"),controls)
         self.assertFalse(protocol.catalog(dict(elements=[items[0],items[0]])))
 
+    def test_router_tool_only(self):
+        import external_models as em
+        calls=[call("read_file",'{"path":"app.js"}')]
+        reply=dict(choices=[dict(message=dict(content=None,tool_calls=calls),finish_reason="tool_calls")])
+        args=dict(model=em.FREE,options=dict(num_predict=512),messages=[])
+        with patch.object(em,"models",return_value=[em.FREE]),patch.dict("os.environ",FARM_OPENROUTER_API_KEY="test"),patch.object(httpx,"post",return_value=httpx.Response(200,json=reply)):
+            msg=em.chat(args,10,zero=True).json()["message"]
+        self.assertEqual(msg["tool_calls"],calls)
+
     def test_stream(self):
         import farm_live
         calls=[call("read",dict(path="main.js"))]
@@ -67,6 +76,7 @@ class Integration(unittest.TestCase):
             result=self.d._generate(self.b,"read",{},"ws_read")
         self.assertEqual(json.loads(result)["reads"][0]["path"],"main.js")
         send.assert_called_once()
+        self.assertEqual(self.d.call_state.get()["response_diagnostics"][-1]["shape"],"tool_calls")
         self.assertNotIn("resource_events",self.d.call_state.get())
 
     def test_control_schema(self):
