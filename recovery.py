@@ -82,27 +82,73 @@ def tracked_post(state,b,args,timeout):
                         row["eval_ns"]+=count("eval_duration")
                         row["measured"]+=count("eval_count")
 
-def request(b,args,timeout):
+def request(b,args,timeout,stage=None):
     import developer as d
     import external_models
+    import inference_profile as ip
     state=d.call_state.get()
-    for attempt in range(2):
+    local=not external_models.external(args.get("model"))
+    managed=local and b.workspace and stage is not None
+    autonomous=b.workspace and b.autonomy and state is not None
+    if managed:
+        identity,floor,width=ip.configure(b,args,stage,state)
+    changed=False
+    retried=False
+    while True:
         remaining=b.minutes*60-(time.time()-state["started"]) if state and b.workspace and "started" in state else timeout
         if remaining<=0:raise TimeoutError("Build time budget exhausted before model call")
+        ctx=args.get("options",{}).get("num_ctx",0)
+        response=None
+        failure=None
         try:
             response=tracked_post(state,b,args,min(timeout,remaining))
-            if response.status_code == 500 and not external_models.external(args.get("model")):
-                if not (b.workspace and b.autonomy and state) or attempt:
-                    return response
-                state["log"].append("Ollama HTTP 500 · retrying local inference once")
-                time.sleep(1)
+        except (httpx.TimeoutException,httpx.NetworkError) as exc:
+            failure=exc
+            kind="timeout" if isinstance(exc,httpx.TimeoutException) else "connection"
+        except (RuntimeError,ValueError) as exc:
+            # Streaming Ollama errors and sanitized provider errors.
+            match=re.fullmatch(r"External model HTTP (\d+)",str(exc))
+            kind=ip.classify(int(match[1]) if match else 0,str(exc) if local else "")
+            if not kind:raise
+            failure=exc
+        if response is not None:
+            if response.is_success:
+                if changed or retried:
+                    ip.notify(state,b.model,stage,previous,"Inference resumed",ctx,response.status_code)
+                if changed:
+                    try:
+                        data=response.json()
+                        content=(data.get("message") or {}).get("content")
+                        if content and content.strip() and data.get("done_reason")!="length":
+                            ip.profile(identity,dict(context=ctx,width=width))
+                    except (ValueError,TypeError,AttributeError):
+                        pass
+                return response
+            kind=ip.classify(response.status_code,response.text if local else "")
+            if not kind:return response
+        status=response.status_code if response is not None else None
+        previous=kind
+        pressure=kind in ("gpu","ram","memory")
+        # A generic visual 500 can justify a smaller payload, never an OOM diagnosis.
+        visual=stage in ip.VISION and status==500 and kind=="server"
+        if autonomous and managed and (pressure or visual):
+            width,action=ip.reduce_load(args,floor,width)
+            if action:
+                changed=True
+                ip.notify(state,b.model,stage,kind,action,args["options"]["num_ctx"],status)
                 continue
-            if response.status_code not in (502,503,504):return response
-            response.raise_for_status()
-        except (httpx.TimeoutException,httpx.NetworkError,httpx.HTTPStatusError) as exc:
-            if not (b.workspace and b.autonomy and state) or attempt:raise
-            state["log"].append("Infrastructure · "+type(exc).__name__+" · retrying same request once")
+            if stage in ip.VISION:
+                ip.notify(state,b.model,stage,kind,"Visual payload limit reached",ctx,status)
+                raise ip.VisualCapacity(ip.MESSAGES[kind]) from None
+        if autonomous and local and not retried and kind in ("server","connection","timeout") and not visual:
+            retried=True
+            ip.notify(state,b.model,stage,kind,"Retrying once",ctx,status)
+            if status==500:state["log"].append("Ollama HTTP 500 · retrying local inference once")
             time.sleep(1)
+            continue
+        ip.notify(state,b.model,stage,kind,"Request failed",ctx,status)
+        if failure:raise failure
+        return response
 
 def validate(b,plan,data,answer):
     import developer as d,automatic_qa as qa
