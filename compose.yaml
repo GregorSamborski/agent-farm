@@ -9,6 +9,7 @@ x-app: &app
     FARM_LOOP_SWITCH: "${FARM_LOOP_SWITCH:-3}"
     FARM_LOOP_UNCHANGED: "${FARM_LOOP_UNCHANGED:-3}"
     FARM_LOOP_STALL: "${FARM_LOOP_STALL:-5}"
+    FARM_HARDWARE_PROFILE: "${FARM_HARDWARE_PROFILE:-default}"
   depends_on: &dependencies
     db:
       condition: service_healthy
