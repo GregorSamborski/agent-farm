@@ -1086,6 +1086,13 @@ def _pass(key,b,attempt,state):
                             auto.save(stage,state)
                             ws.tree(stage)
                             outputs.update({auto.PLAN:"",auto.REPORT:""})
+                    except tq.RetryQA as exc:
+                        if not tq.schedule_recheck(b,state,t,exc,repairs):
+                            raise
+                        repairs-=1
+                        replay=None
+                        progress("QA · recovering from checkpoint",b.qa_model or b.manager or b.model,"QA")
+                        continue
                     except (ValueError,SyntaxError,IsADirectoryError,FileExistsError,NotADirectoryError) as exc:
                         checkpoint.discard(state)
                         if elapsed_write is None and fresh and str(exc).startswith("Empty model response from "+actor+" during ws_"):
@@ -1136,14 +1143,26 @@ def _pass(key,b,attempt,state):
                                 feedback.append("Change approach. Check the rejected attempts and address their root cause.")
                         if cycle:
                             reason="Loop guard "+cycle+" · "+reason
+                        replan=bool(cycle and repairs and b.autonomy and not t.get("cycle_replan"))
+                        if replan:
+                            t["cycle_replan"]=cycle
+                            feedback.append("Use the diagnosed strategy to replace the stalled plan, preserving all acceptance criteria.")
                         if b.autonomy:
                             recovery.diagnose(b,state,t,number,actor,exc,progress,dict(qa_only=qa_only,report=report,outputs=outputs,
-                                diff=diff,reads=reads,manager=manager,proposal=patch.model_dump() if patch and not diff else None),bool(repairs and not cycle))
+                                diff=diff,reads=reads,manager=manager,proposal=patch.model_dump() if patch and not diff else None),bool(repairs and (not cycle or replan)))
                             owner=(state["incidents"][-1].get("advice") or {}).get("owner")
                             if qa_only and owner=="QA":
-                                prevent_retry=True
+                                # Review the actual failing run. Never reroll a FAIL or
+                                # remove its assertion to resolve a disagreement.
                                 if b.verbose:state["pending_qa_diff"]=diff
-                                raise InterruptedError("QA dispute · check the scenario before retrying. Candidate not committed. Developer score unchanged. "+reason[:240])
+                                state["log"].append("QA · reviewing disputed failures against original evidence")
+                                tq.classify(b,state,t,suite if last else scoped,report,progress,last,
+                                            dispute=t.get("recovery"))
+                                owner="Developer"
+                                state["incidents"][-1]["dispute_result"]="Product repair required"
+                                t["recovery"]=dict(t["recovery"],owner=owner,
+                                    strategy="Fix the verified failures in the implementation. Preserve all tests.")
+                                state.pop("pending_qa_diff",None)
                             if count or action:
                                 replay=None
                             elif delegate and repairs and not cycle and owner:
@@ -1161,6 +1180,13 @@ def _pass(key,b,attempt,state):
                         if repairs and not action and b.experiment=="rescue" and not t.get("compared") and len(feedback)>=3:
                             replay=None
                             state["log"].append("A/B rescue scheduled · repeated failure")
+                        if replan and owner and t.get("recovery",{}).get("strategy"):
+                            # Keep the ticket contract and the loop history. One
+                            # fresh attempt is allowed before checking progress again.
+                            feedback.append(t["recovery"]["strategy"])
+                            state["log"].append("Loop guard · one diagnosed replan · "+cycle)
+                            replay=None
+                            cycle=""
                         if cycle:
                             state["log"].append("Repair loop "+cycle+" · stage paused")
                         if not repairs or cycle:

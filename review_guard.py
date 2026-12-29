@@ -107,6 +107,14 @@ def coverage(cfg,msg,data,log):
             if len(result.checks)==expected:
                 return result
             problem=f"expected {expected} checks, got {len(result.checks)}"
+        if expected>1 and getattr(cfg,"autonomy",False):
+            key="cases" if data.get("cases") else "failures"
+            log.append("QA · isolating malformed coverage batch · "+problem)
+            checks=[]
+            for item in data[key]:
+                single=coverage(cfg,msg,{**data,key:[item]},log)
+                checks.extend(single.checks)
+            return Audit(checks=checks)
         if attempt:
             raise InterruptedError("Incomplete QA coverage audit: "+problem)
         log.append("QA · correcting coverage response · "+problem)

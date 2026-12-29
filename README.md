@@ -210,8 +210,18 @@ If titles cannot be matched, Workspace uses the original steps and primary
 developer without the ambiguous checks or directives.
 
 A visible element alone is supporting evidence for a value change. Request
-an observable effect, such as a specific updated counter. QA can correct a
-malformed coverage batch once. Valid negative findings still stand.
+an observable effect, such as a specific updated counter. With autonomy enabled, QA
+can isolate malformed mappings and audit batches into individual requests.
+A provisional task tag cannot establish direct coverage. Valid negative
+findings still stand.
+
+For an invalid ticket draft or an incomplete browser observation, Workspace
+can spend one repair per category per ticket to recheck the same candidate.
+It rebuilds the patch against the accepted revision and checks its digest.
+A disputed failure is reviewed using the original evidence. A stalled edit
+loop can try one new diagnosed strategy within the remaining repair budget.
+Look for QA recovery and Loop guard entries in the build log. Missing proof,
+unresolved disputes and checkpoint mismatches can still pause the build.
 
 ## Troubleshooting
 
