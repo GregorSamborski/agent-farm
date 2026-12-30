@@ -33,11 +33,14 @@ gate = Lock()
 
 
 def installed_models():
-    from benchmark import models
-
     try:
-        return list(models())
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        response = httpx.get(BASE + "tags", timeout=6)
+        response.raise_for_status()
+        return list(dict.fromkeys(
+            m["name"] for m in response.json()["models"]
+            if "cloud" not in m["name"].lower() and not m.get("remote_host")
+        ))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(503, "Cannot read local models. Check Ollama and refresh.")
 
 

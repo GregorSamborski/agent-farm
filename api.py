@@ -88,9 +88,6 @@ mount(app)
 import monitors
 monitors.mount(app)
 
-import benchmark
-benchmark.mount(app)
-
 import model_admin
 model_admin.mount(app)
 import developer

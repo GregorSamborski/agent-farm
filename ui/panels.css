@@ -1,0 +1,16 @@
+
+:host{display:block;color-scheme:dark}
+:host([hidden]),[hidden]{display:none!important}
+.panelBody{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;overflow-wrap:anywhere;min-width:0}
+.panelBody :is(button,input,select,textarea){max-width:100%}
+.panelBody button{cursor:pointer}
+.panelBody :is(.metric,.activity,.queue,#buildSide details,aside,article,form){border-color:var(--line)}
+.panelBody :is(.selected,.current){border-color:var(--gold)}
+.panelBody :is(article,form,section,main,aside,.grid>*){min-width:0}
+.panelBody .switch button[aria-pressed=true]{color:var(--gold)}
+.panelBody :is(button,input,select,textarea):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.panelBody #agentSearch{width:100%;margin-bottom:10px}
+.panelBody #buildSide{top:68px;max-height:calc(100dvh - 82px)}
+.panelBody #out,.panelBody #form{scroll-margin-top:68px}
+@container(max-width:1150px){.panelBody #buildSide{position:static;max-height:none}}
+@container(max-width:760px){.panelBody :is(input,textarea,select){font-size:16px}.panelBody .row>*{min-width:0}}

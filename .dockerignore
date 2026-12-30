@@ -3,3 +3,12 @@
 !*.py
 !agents/
 !agents/*.py
+
+!ui/
+!ui/index.html
+!ui/shell.css
+!ui/theme.css
+!ui/app.js
+!ui/views/
+!ui/views/*.html
+!ui/panels.css

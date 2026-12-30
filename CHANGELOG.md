@@ -2,6 +2,56 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.30.7 - Integrated cockpit panels
+
+- Replace seven panel frames with scoped views. Keep standalone routes and unsaved form state across tab changes. Filter tasks, agents and chat history.
+
+## 0.30.6 - Statistics views
+
+- Filter statistics by models, build attempts or worker version. Show passed attempts as a percentage of all measured attempts.
+
+## 0.30.5 - Model management
+
+- Separate installed models, the remote catalog and provider configuration. Add local model filtering.
+
+## 0.30.4 - Workspace navigation and queue
+
+- Filter repository files, jump to Git review and open the selected workspace queue directly from a build.
+
+## 0.30.3 - Live build overview
+
+- Show accepted tickets, active work and recovery shortcuts above the existing build details.
+
+## 0.30.2 - Project setup
+
+- Group the Developer form into Brief, Team and Execution. Filter project history by name or short build ID.
+
+## 0.30.1 - Dashboard activity
+
+- Open queued, running and paused builds from recent tasks. Prevent overlapping dashboard polls.
+
+## 0.30.0 - Cockpit navigation and dashboard
+
+- Add collapsible navigation, a mobile drawer and a dedicated Workspaces tab.
+- Show task counts, paused tasks and local inference availability. Suspend dashboard requests in hidden tabs.
+- Keep existing embedded tools and direct URLs. Rebuild API and worker with the new ui directory.
+
+## 0.29.12 - Pause hidden Developer polling
+
+- Consolidate duplicate visual retry tests and cover missing observation metadata.
+- Skip periodic project, activity and follow-up checks while Developer is hidden. Refresh when returning.
+- Background builds continue independently of the visible panel.
+
+## 0.29.11 - Organise regression tests
+
+- Move root tests into tests/legacy and use package imports. Keep both review retry suites.
+- Discover tests from the tests package in CI.
+
+## 0.29.10 - Retire local benchmarks
+
+- Remove the synthetic suites, UI and routes. Keep historical tasks and build measurements.
+- Discover local Chat models directly through Ollama.
+
 ## 0.29.9 - Versioned build measurements
 
 - Compare passed build medians by worker release and build type in Statistics.

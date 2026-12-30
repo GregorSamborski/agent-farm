@@ -5,9 +5,9 @@ from unittest.mock import Mock
 import visual_qa as qa
 
 
-def answer(*ids, status="PASS", frames=(1, 2)):
+def answer(*ids, observation="appearance", status="PASS", frames=(1, 2)):
     return json.dumps(dict(findings=[dict(target=i, status=status, frames=frames,
-                                          evidence="Blue tower appeared") for i in ids]))
+                                          observation=observation, evidence="Tower appeared") for i in ids]))
 
 
 class Retry(unittest.TestCase):
@@ -46,3 +46,8 @@ class Retry(unittest.TestCase):
     def test_timeout(self):
         with self.assertRaises(TimeoutError):
             self.assess(TimeoutError())
+
+    def test_missing_observation_is_unverified(self):
+        raw = json.loads(answer(0))
+        del raw["findings"][0]["observation"]
+        self.assertEqual(self.assess(json.dumps(raw)), "UNVERIFIED")

@@ -47,7 +47,6 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 | Import code, continue a project, check results or manage memory | [Projects and testing](docs/projects.md) |
 | Browse Ollama tags, enable external models or enforce Zero Budget | [Models and providers](docs/external-models.md#models-panel) |
 | Track feeds and verify a report | [Monitoring and findings](docs/monitoring.md) |
-| Compare local models | [Benchmarks](docs/benchmarks.md) |
 | Check what changed between releases | [Changelog](CHANGELOG.md) |
 | Contribute to Agent Farm | [Contributor instructions](AGENTS.md) |
 
@@ -64,7 +63,7 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 - Live agent activity and execution logs
 - Browser-based testing with Chromium
 - Python CLI testing through Pyodide
-- Searchable model catalogs and local benchmarks
+- Searchable model catalogs
 - Optional A/B comparisons of proposed edits and model performance statistics
 - Browser regression checks against a saved baseline
 - Scheduled agents and findings
@@ -166,7 +165,7 @@ After setup, set `FARM_MODEL_KEY` in your generated `.env` and run
 in **Models**. Keep provider API keys in `.env`.
 
 - **Ollama** — Choose **Load catalog**, search for a family, open **View tags** and click **Pull**.
-- **Claude, Gemini, Free.ai or OpenAI-compatible API** — [Configure the provider](docs/external-models.md), select **Fetch models** and **Enable** the IDs you want. Return to **Developer** to assign roles. Chat and benchmarks use local models.
+- **Claude, Gemini, Free.ai or OpenAI-compatible API** — [Configure the provider](docs/external-models.md), select **Fetch models** and **Enable** the IDs you want. Return to **Developer** to assign roles. Chat uses local models.
 - **Zero Budget · 0 paid tokens** — Select this for one build or set `FARM_ZERO_BUDGET=1` for all Developer builds. Only local Ollama and optional OpenRouter Free are eligible. Free.ai uses balance tokens and is excluded.
 
 External roles can send code, logs and screenshots to providers, even on free routes.
@@ -306,3 +305,22 @@ Agent Farm uses the [MIT License](LICENSE). You can use, modify and distribute
 the software commercially. Include the copyright and permission notices in
 all copies or substantial portions of the software. Third-party dependencies
 and model weights have their own licenses.
+
+## Running regression tests
+
+From the repository root with requirements installed, run
+`python -m unittest discover -s tests -t . -v`. For a focused check, use
+`python -m unittest tests.legacy.test_chat_models -v`.
+The runtime image excludes the tests directory.
+
+## Cockpit navigation
+
+Open Dashboard to see active Developer builds among the latest 50 tasks.
+In Developer, use Brief for project inputs, Team for models and Execution for
+limits. The selected build retains its own settings. Open Follow-up queue on
+a workspace build to schedule more work. Model filters and statistics views
+do not modify provider settings or measured data.
+
+The shell mounts repository-owned views from `ui/views/` in separate shadow
+roots. Standalone panel URLs still work. Include the whole `ui/` directory
+when deploying. Rebuild API and worker together after an update.

@@ -1,6 +1,6 @@
 # External models in Developer
 
-Build roles can use OpenRouter Free, Free.ai, Anthropic Claude, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat and benchmarks stay local.
+Build roles can use OpenRouter Free, Free.ai, Anthropic Claude, Google Gemini and one operator-configured Chat Completions provider alongside local Ollama. External calls are disabled by default. Ollama must still be reachable for model discovery. Chat stays local.
 
 ## Models panel
 

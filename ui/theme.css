@@ -1,0 +1,10 @@
+:root{color-scheme:dark;--bg:#0e1116;--panel:#171b22;--line:#2a303a;--fg:#f1f3f6;--dim:#a1acbc;--gold:#ffb454;--mint:#66dab7;--rail:224px}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+button,input,textarea,select{accent-color:var(--gold)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+body :is(button,a).primary{background:var(--gold);color:#241706;border-color:transparent;font-weight:650}
+body :is(button,a).primary:hover{background:#ffcb88;color:#241706}
+body :is(article,form,.box,aside){background-color:var(--panel);border-color:var(--line);border-radius:14px}
+body :is(input:not([type=checkbox],[type=radio]),select,textarea,pre){background-color:var(--bg);color:var(--fg);border-color:#39414e}
+body :is(h1,h2){letter-spacing:-.03em}
+body :is(small,.muted){color:var(--dim)}

@@ -67,9 +67,9 @@ class Recovery(unittest.TestCase):
         self.assertNotIsInstance(exc.exception,tq.RetryQA)
 
     def test_worker_rechecks_identical_candidate(self):
-        import test_automatic_qa as fixture
-        import test_workspace_build as wb
-        import test_manager as tm
+        from tests.legacy import test_automatic_qa as fixture
+        from tests.legacy import test_workspace_build as wb
+        from tests.legacy import test_manager as tm
         self.client=None
         wb.Builds.setUp(self)
         self.brief.update(automatic_qa=True,lock_html=False,autonomy=True,repairs=1)
@@ -83,10 +83,10 @@ class Recovery(unittest.TestCase):
         self.assertIn("observe",result["tickets"][0]["qa_recovery"])
 
     def test_stalled_worker_uses_new_plan(self):
-        import test_workspace_build as wb
-        import test_manager as tm
+        from tests.legacy import test_workspace_build as wb
+        from tests.legacy import test_manager as tm
         import loop_guard
-        from test_recovery import advice
+        from tests.legacy.test_recovery import advice
         wb.Builds.setUp(self)
         self.start=lambda:wb.Builds.start(self)
         self.brief.update(reviewer="review",autonomy=True,repairs=1)

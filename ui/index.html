@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Farm</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf1f3;background:#10171b;font:15px/1.5 system-ui}
+header{background:#152025;border-bottom:1px solid #2e4048}nav,main{max-width:1220px;margin:auto;padding:0 4%}
+nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{min-height:74px;gap:6px}strong{font-size:20px;margin-right:22px;letter-spacing:-.7px}strong:before{content:"//";color:#82efbd;font:bold italic 26px monospace;margin-right:10px}
+button,a,textarea{font:inherit;color:inherit}button,a{background:none;cursor:pointer;border:none;padding:9px 14px;text-decoration:none;border-radius:8px;color:#afc0c6;font-weight:550;font-size:14px}
+button:hover,a:hover,.on{background:#233e37;color:#99f2c7}button:disabled{opacity:.5;cursor:default}
+.primary{color:#10251c;background:#86edbe}.primary:hover{color:#10251c;background:#abffda}
+.row{justify-content:space-between}small,.muted{color:#a1b6c0;font-size:13px}nav small{margin-left:auto}
+h1{font-size:30px;letter-spacing:-1px;margin:26px 0 20px}h2{font-size:17px;margin:0 0 14px}
+.cards,.lower,#layout{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+article,aside,.box{background:#192329;border:1px solid #304047;border-radius:15px;padding:22px;min-width:0}
+.value{font-size:30px;letter-spacing:-1px;margin:9px 0;font-weight:600}
+.track{background:#314048;height:5px;border-radius:8px;margin:16px 0 10px;overflow:hidden}
+.track div{height:100%;background:#83e8bc}
+.lower{grid-template-columns:1.55fr 1fr;margin:18px 0}.line{padding:13px 0;border-top:1px solid #304047;overflow-wrap:anywhere}
+.good,.done{color:#84edbd}.failed,#error{color:#ffa092}.queued,.running{color:#ffdc91}
+#layout{grid-template-columns:250px 1fr;height:calc(100dvh - 190px);min-height:450px}
+aside{overflow:auto;padding:12px}aside button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin-bottom:4px}
+.box{display:flex;flex-direction:column;min-height:0}#log{flex:1;overflow:auto;padding-right:6px}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 20px}.mine{background:#243c37;border-radius:12px;padding:13px 16px}
+textarea{background:#0e171c;border:1px solid #44585e;border-radius:12px;padding:14px;width:100%;resize:vertical;margin:10px 0;min-height:70px}
+#error{margin:10px auto}#error:empty{display:none}
+@media(max-width:800px){nav{height:auto;gap:3px;padding-block:10px}nav strong{width:100%}nav small{display:none}.cards{grid-template-columns:1fr 1fr}.lower,#layout{grid-template-columns:1fr}#layout{height:auto}aside{max-height:125px}.box{height:65dvh}article,.box{padding:14px}.value{font-size:23px}nav a{padding:6px 5px;font-size:12px}}
+pre{white-space:pre-wrap} @media(max-width:1200px){nav{height:auto;gap:4px;padding-block:10px}nav small{display:none}nav a{font-size:12px;padding:5px}} #chatModel{font:inherit;color:inherit;background:#10191e;border:1px solid #405057;border-radius:8px;padding:8px;max-width:min(360px,65vw)}#modelRefresh{border:1px solid #405057}#modelNotice{color:#ffd58b}#chatTools{margin-left:auto}@media(max-width:800px){#chatTools{width:100%;margin-bottom:10px}}
+
+</style><style id="sharedTheme">/*THEME*/</style><style>
+/*SHELL*/
+</style><body><header id="rail"><nav aria-label="Main"><div class="brand"><svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#8995a8" d="M5 22Q5 40 22 42Q39 40 39 22Z"/><path fill="#252933" d="M7 21Q8 37 22 38Q36 37 37 21Z"/><path fill="#ffb454" d="M5 18Q6 3 22 3T39 18H42V22H2V18Z"/><path fill="#b46b26" d="M19 3h6v15h-6z"/><circle cx="22" cy="14" r="6" fill="#303541"/><circle cx="22" cy="14" r="3.6" fill="#fff5ce"/><path fill="#efb6a2" d="M15 31Q22 28 29 31Q22 41 15 31"/><g fill="white"><circle cx="14" cy="27" r="1.7"/><circle cx="30" cy="27" r="1.7"/></g></svg><span>Agent Farm</span></div><a href="#dashboard" title="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span>Dashboard</span></a><div class="group">Development</div><a href="#developer" title="Developer" aria-label="Developer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18"/></svg><span>Developer</span></a><a href="#workspaces" title="Workspaces" aria-label="Workspaces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg><span>Workspaces</span></a><div class="group">Farm</div><a href="#agents" title="Agents" aria-label="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-3a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v3M14 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M18 5v6m-3-3h6"/></svg><span>Agents</span></a><a href="#models" title="Models" aria-label="Models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span>Models</span></a><a href="#chat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM8 9h8M8 12h5"/></svg><span>Chat</span></a><div class="group">Monitoring</div><a href="#tasks" title="Tasks" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l2 2 4-5M12 6h9M3 16l2 2 4-5M12 16h9"/></svg><span>Tasks</span></a><a href="#findings" title="Findings" aria-label="Findings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM10 8h4M10 12h4M10 16h2"/></svg><span>Findings</span></a><a href="#statistics" title="Statistics" aria-label="Statistics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V3m8 17v-6"/></svg><span>Statistics</span></a><footer><a href="/docs" title="API docs" aria-label="API docs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M21 3L10 14M10 4H4v16h16v-6"/></svg><span>API docs</span></a><small>v0.30.7</small></footer></nav></header><div id="shade"></div><div class="top"><button id="menu" aria-label="Toggle navigation" aria-controls="rail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><span id="current"></span><small id="stamp"></small></div><main><div id="error" role="alert"></div>
+<section id="dashboard"><div class="row head"><div><h1>Farm overview</h1><p>Hardware, task activity and local inference</p></div><a class="primary" href="#developer">Open Developer →</a></div>
+<div class="cards" id="cards"></div><div id="attention" hidden><span></span><a href="#tasks">View tasks</a></div><article id="builds" hidden><div class="row"><h2>Build activity</h2><small>From the latest 50 tasks</small></div><div id="buildRows"></div></article><div class="lower"><article><div class="row"><h2>Recent tasks</h2><a href="#tasks">Open console →</a></div><div id="totals"></div><div id="recent"></div></article>
+<article><h2>Local inference</h2><div id="model"></div><a class="primary" style="display:inline-block;margin-top:12px" href="#chat">Open chat →</a></article></div>
+<small>System readings visible to the API container · N/A means no sensor data · Refreshes every 5 seconds</small></section>
+<section id="chat" hidden><div class="row"><h1>Chat</h1><div class="row" id="chatTools"><label>Model <select id="chatModel" disabled></select></label><button id="modelRefresh">Refresh models</button></div><button class="primary" id="new">+ New chat</button></div>
+<div id="modelNotice" role="status"></div><div id="layout"><aside><input type="search" id="threadFilter" aria-label="Filter chats" placeholder="Search chats"><div id="threads"></div></aside><div class="box"><div id="log"></div>
+<textarea id="question" maxlength="4000" rows="2" placeholder="Ask your local model..."></textarea>
+<div class="row"><small id="hint">Enter to send · Shift + Enter for a new line</small><button class="primary" id="send">Send ↑</button></div></div></div></section></main>
+<div class="panelHost" hidden id="developer" aria-label="Developer"></div><div class="panelHost" hidden id="models" aria-label="Models"></div><div class="panelHost" hidden id="statistics" aria-label="Model statistics"></div><div class="panelHost" hidden id="findings" aria-label="Findings"></div><div class="panelHost" hidden id="agents" aria-label="Agent studio"></div><div class="panelHost" hidden id="tasks" aria-label="Task console"></div>
+<div class="panelHost" hidden id="workspaces" aria-label="Workspaces"></div>
+<script>/*PANELS*/
+/*APP*/</script></body></html>

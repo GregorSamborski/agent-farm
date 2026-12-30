@@ -118,8 +118,8 @@ def execute(key):
             import build_control
             values = build_control.execute_build(key,row.text,row.attempts)
         elif row.agent == "benchmark":
-            import benchmark
-            values = benchmark.execute(key, row.text, row.attempts)
+            # A pre-upgrade queue can still contain retired jobs.
+            values = dict(status="failed", result=None, error="Benchmark retired in 0.29.10")
         elif row.agent == "monitor":
             from monitors import run_monitor
 

@@ -72,4 +72,4 @@ The default stack stores project history in PostgreSQL. Download ZIPs and logs b
 
 In Developer, expand a project under **Projects & versions**. **Delete project** removes its stored versions, reviews, build logs, restarts and checkpoints. **Delete all projects** requires typing `DELETE ALL`. Active or queued builds block removal. Paused builds can be deleted.
 
-Local Markdown memory survives database cleanup. Review it separately before removing any files. Other agents, chat, benchmarks and model weights are outside the project deletion action.
+Local Markdown memory survives database cleanup. Review it separately before removing any files. Other agents, chat and model weights are outside the project deletion action.
