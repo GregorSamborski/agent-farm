@@ -117,6 +117,18 @@ def register(jobs):
                 db.execute(table.update().where(match).values(data=data))
     jobs.refresh_catalog = refresh
 
+    @jobs.queue.task(name="farm.catalog.key_status", ignore_result=True)
+    def key_status(ticket):
+        # Only the worker receives credentials. Never persist their values.
+        flags = {p: bool(os.getenv("FARM_" + p.upper() + "_API_KEY", "").strip())
+                 for p in (*PROVIDERS, "openrouter")}
+        with jobs.engine.begin() as db:
+            match = table.c.provider == "_key_status"
+            row = db.scalar(s.select(table.c.data).where(match).with_for_update())
+            if row and row.get("ticket") == ticket:
+                db.execute(table.update().where(match).values(data={"flags": flags}))
+    jobs.key_status = key_status
+
 
 def mount(app, authorize):
     import time
@@ -133,6 +145,34 @@ def mount(app, authorize):
             return {"names": library(family)}
         except (ValueError, httpx.HTTPError):
             raise HTTPException(503, "Cannot load Ollama library. Enter a model tag manually.")
+
+    @app.post("/catalog/key-status", dependencies=[Depends(authorize)])
+    def status(check: bool = False):
+        match = table.c.provider == "_key_status"
+        ticket = None
+        try:
+            with jobs.engine.begin() as db:
+                row = db.scalar(s.select(table.c.data).where(match).with_for_update())
+                if check and (not row or not row.get("ticket") or time.time()-row["started"] > 60):
+                    ticket = uuid.uuid4().hex
+                    data = {"ticket": ticket, "started": time.time()}
+                    if row is None:
+                        db.execute(table.insert().values(provider="_key_status", data=data))
+                    else:
+                        db.execute(table.update().where(match).values(data=data))
+                    row = data
+        except IntegrityError:
+            raise HTTPException(409, "Check already started. Retry shortly.")
+        if ticket:
+            try:
+                jobs.key_status.delay(ticket)
+            except Exception:
+                with jobs.engine.begin() as db:
+                    current = db.scalar(s.select(table.c.data).where(match).with_for_update())
+                    if current and current.get("ticket") == ticket:
+                        db.execute(table.delete().where(match))
+                raise HTTPException(503, "Worker queue unavailable.")
+        return {"pending": bool(row and row.get("ticket")), "flags": (row or {}).get("flags")}
 
     @app.get("/catalog/active")
     def active():

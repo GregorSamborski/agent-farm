@@ -80,6 +80,25 @@ def run_cases(browser,route,url,cases):
                 raise ValueError("Missing assertion after simulation")
             page.goto(url,wait_until="load",timeout=2500)
             sim.advance(150)
+            if case.get("lab_worker"):
+                # Module runs in a disposable browser worker. No host interpreter or DOM bridge.
+                target=case["lab_worker"]
+                if not re.fullmatch(r"farm_[0-9a-f]{24}\.mjs",target):raise ValueError("Invalid probe module")
+                # Preserve the offline route and output limits; report the actual failure category.
+                payload=page.evaluate("""({path,timeout})=>new Promise(resolve=>{
+                    let w,timer,done=false;
+                    const finish=v=>{if(done)return;done=true;clearTimeout(timer);if(w)w.terminate();resolve(v)};
+                    try{w=new Worker('./'+path,{type:'module'})}
+                    catch(e){finish({error:'Worker creation failed: '+String(e).slice(0,160)});return}
+                    timer=setTimeout(()=>finish({error:'Worker execution timed out'}),timeout);
+                    w.onerror=e=>{e.preventDefault();finish({error:'Worker error: '+(e.message||'module load failed').slice(0,160)})};
+                    w.onmessageerror=()=>finish({error:'Worker message could not be decoded'});
+                    w.onmessage=e=>finish(typeof e.data!=='string'?{error:'Worker must return JSON text'}:
+                        e.data.length>12000?{error:'Worker returned oversized output'}:{sample:e.data})
+                })""",dict(path=target,timeout=max(1,min(6000,int((deadline-time.monotonic())*1000)))))
+                if "sample" in payload and not errors:row.update(status="OBSERVED",sample=payload["sample"])
+                else:row.update(detail=str(payload.get("error") or (errors[0] if errors else "Worker did not return observations"))[:220])
+                continue
             def locate(s):
                 from qa_css import normalize
                 sel=normalize(s["selector"])
@@ -102,12 +121,67 @@ def run_cases(browser,route,url,cases):
             visual=case.get("visual") is True
             frames=[]
             started=time.monotonic()
-            def capture(action):
+            # Observe every planned coordinate in every frame, including before placement.
+            # Canvas coordinates are CSS-relative in the plan, backing-store pixels here.
+            def measurements():
+                out=[]
+                for idx,step in enumerate(steps,2):
+                    if step["action"]!="click" or step.get("x",-1)<0:continue
+                    try:
+                        loc=locate(step)
+                        if loc.count()!=1 or not loc.is_visible():continue
+                        reading=loc.evaluate("""(el,[x,y])=>{
+                            if(!(el instanceof HTMLCanvasElement)||el.width*el.height>4000000)return null;
+                            const style=getComputedStyle(el);
+                            const l=parseFloat(style.paddingLeft)||0,t=parseFloat(style.paddingTop)||0;
+                            const w=el.clientWidth-l-(parseFloat(style.paddingRight)||0);
+                            const h=el.clientHeight-t-(parseFloat(style.paddingBottom)||0);
+                            if(!w||!h||style.transform!=='none')return null;
+                            const px=Math.floor((x-l)*el.width/w),py=Math.floor((y-t)*el.height/h);
+                            if(px<2||py<2||px+2>=el.width||py+2>=el.height)return null;
+                            const ctx=el.getContext('2d');if(!ctx)return null;
+                            const data=ctx.getImageData(px-2,py-2,5,5).data;
+                            const channels=[[],[],[]];
+                            for(let i=0;i<data.length;i+=4){
+                                if(data[i+3]!==255)return null;
+                                for(let c=0;c<3;c++)channels[c].push(data[i+c]);
+                            }
+                            const rgb=channels.map(a=>a.sort((a,b)=>a-b)[12]);
+                            let coherent=0;
+                            for(let i=0;i<data.length;i+=4){
+                                if(rgb.every((v,c)=>Math.abs(v-data[i+c])<=12))coherent++;
+                            }
+                            return {rgb,coherent,px,py,width:el.width,height:el.height};
+                        }""",[step["x"],step["y"]],timeout=400)
+                        if reading:out.append(dict(anchor=idx,selector=step["selector"],x=step["x"],y=step["y"],**reading))
+                    except Exception:
+                        # Unsupported/tainted canvas or absent dynamic control is not a product failure.
+                        continue
+                return out
+            def dom_snapshot():
+                """Bounded browser facts; no input values or model-generated JS."""
+                try:
+                    return page.evaluate("""() => Array.from(document.querySelectorAll(
+                        'button,input,select,textarea,[role],canvas,[id],[aria-live],output')).slice(0,20).map((el,i)=>{
+                        const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                        return {key:el.tagName+':'+(el.id||i),tag:el.tagName,
+                            label:el.tagName==='BUTTON'?(el.innerText||'').slice(0,70):'',
+                            status_text:(!el.closest('input,textarea,select,[contenteditable]') &&
+                              (el.matches('[role="status"],[role="alert"],[aria-live],output') ||
+                               (el.id && el.children.length===0 && el.tagName!=='CANVAS')))
+                              ?(el.innerText||'').trim().slice(0,240):'',
+                            visible:!!el.getClientRects().length&&s.visibility!=='hidden'&&s.display!=='none',
+                            rect:[r.x,r.y,r.width,r.height].map(n=>Math.round(n*10)/10),
+                            color:s.color,background:s.backgroundColor,disabled:!!el.disabled};
+                    })""")
+                except Exception:return []
+            def capture(action,pre_click=None):
                 raw=page.screenshot(type="jpeg",quality=65,timeout=3000)
                 if len(raw)>200000:raise ValueError("Frame too large")
                 image=base64.b64encode(raw).decode()
                 frames.append(dict(number=len(frames)+1,ms=round(1000*(time.monotonic()-started)),
-                                   action=action,changed=bool(frames and frames[-1]["image"]!=image),image=image,**sim.stamp()))
+                                   action=action,changed=bool(frames and frames[-1]["image"]!=image),image=image,
+                                   pixel_samples=measurements(),dom_snapshot=dom_snapshot(),pre_click=pre_click,**sim.stamp()))
             if visual:
                 if not 1<=len(steps)<=5:raise ValueError("Invalid visual sequence")
                 capture("start")
@@ -116,6 +190,7 @@ def run_cases(browser,route,url,cases):
                 if time.monotonic()>deadline:raise ValueError("Browser time budget exceeded")
                 a=s["action"]; v=s.get("value","")
                 step_start=time.monotonic()
+                pre_click=None
                 event=dict(step=i+1,action=a,selector=s.get("selector",""),status="INCOMPLETE")
                 row["trace"].append(event)
                 if a=="manual":raise ValueError("Manual check required")
@@ -127,7 +202,15 @@ def run_cases(browser,route,url,cases):
                 elif a=="hover":locate(s).hover()
                 elif a=="click":
                     pos=dict(x=s["x"],y=s["y"]) if s.get("x",-1)>=0 else None
-                    locate(s).click(position=pos)
+                    loc=locate(s)
+                    if visual and pos is not None:
+                        # Normal pointer arrival is not the click's effect. Allow a frame
+                        # to render the hover state before measuring the precondition.
+                        loc.hover(position=pos)
+                        sim.advance(80)
+                        pre_click=dict(pixel_samples=measurements(),dom_snapshot=dom_snapshot())
+                    loc.click(position=pos)
+                    if visual and pos is not None:sim.advance(80)
                 else:
                     until=min(deadline,time.monotonic()+max(0,min(s.get("timeout_ms",0),45000))/1000)
                     remaining=max(0,min(s.get("timeout_ms",0),45000))
@@ -153,6 +236,23 @@ def run_cases(browser,route,url,cases):
                             elif a in ("enabled","disabled","checked"):
                                 actual=str(loc.is_checked() if a=="checked" else loc.is_enabled())
                                 ok=actual==("False" if a=="disabled" else "True")
+                            elif a=="css":
+                                prop,sep,expected=v.partition("=")
+                                if not sep or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}",prop):
+                                    raise ValueError("Invalid computed style assertion")
+                                actual=loc.evaluate("(el,p)=>getComputedStyle(el).getPropertyValue(p)",prop)
+                                if not actual:raise ValueError("Unknown or empty computed property")
+                                ok=actual.strip()==expected.strip()
+                            elif a=="rect":
+                                import operator
+                                match=re.fullmatch(r"(x|y|width|height)(>=|<=|=|>|<)(-?\d{1,5}(?:\.\d{1,3})?)",v)
+                                if not match:raise ValueError("Invalid geometry assertion")
+                                field,op,expected=match.groups()
+                                number=loc.evaluate("(el,p)=>el.getBoundingClientRect()[p]",field)
+                                compare={">=":operator.ge,"<=":operator.le,">":operator.gt,"<":operator.lt,
+                                         "=":lambda a,b:abs(a-b)<=0.5}
+                                ok=compare[op](number,float(expected))
+                                actual=f"{number:.3f}"
                             elif a=="drawn":
                                 ok=sample(s)[1];actual="drawn" if ok else "uniform"
                             elif a in ("changed_canvas","changed_text"):
@@ -170,7 +270,18 @@ def run_cases(browser,route,url,cases):
                             remaining-=delta
                         else:page.wait_for_timeout(100)
                 event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)),**sim.stamp())
-                if visual:capture(s)
+                if visual:capture(s,pre_click)
+            if case.get("explore"):
+                page.wait_for_timeout(120)
+                row["controls"]=page.evaluate("""()=>Array.from(document.querySelectorAll('button,input,select,[role],canvas,[id]')).filter(e=>e.getClientRects().length).slice(0,30).map(e=>({tag:e.tagName,id:e.id.slice(0,64),type:e.type||'',caption:(e.innerText||'').slice(0,80),disabled:!!e.disabled,width:e.clientWidth,height:e.clientHeight}))""")
+                if case.get("pixel"):
+                    probe=case["pixel"]
+                    row["pixel"]=locate(probe).evaluate("""(el,[x,y])=>{
+                        if(!(el instanceof HTMLCanvasElement)||x>=el.width||y>=el.height)throw Error('Pixel out of bounds');
+                        return Array.from(el.getContext('2d').getImageData(x,y,1,1).data)
+                    }""",[probe["x"],probe["y"]])
+                row.update(status="OBSERVED",detail="Exploration only",console=errors[:4])
+                continue
             if errors or page.url!=url:raise AssertionError(str(errors[:1]) or "Navigation")
             if visual:row.update(status="CAPTURED",frames=frames,detail="Visual sequence")
             else:row.update(status="PASS",detail="Browser assertions passed")
@@ -186,7 +297,7 @@ def run_cases(browser,route,url,cases):
                 row["elapsed_ms"]=round(1000*(time.monotonic()-begin))
                 if event and event["status"]=="INCOMPLETE":
                     event.update(status=row["status"],ms=round(1000*(time.monotonic()-step_start)))
-                if page and not case.get("visual") and row["status"]!="PASS" and captures<2:
+                if page and not case.get("visual") and row["status"] not in ("PASS","OBSERVED") and captures<2:
                     captures+=1
                     raw=page.screenshot(type="jpeg",quality=55,timeout=1400)
                     if len(raw)<=150000:row["failure_image"]=base64.b64encode(raw).decode()

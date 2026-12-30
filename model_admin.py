@@ -145,6 +145,9 @@ small,p{color:#abc0c8;font-size:14px}button,input,select{background:#10191e;bord
 </style><main><div class="row"><h1>Models</h1><button id="refresh">Refresh</button></div>
 <article><div class="row"><input id="key" type="password" placeholder="Management key" autocomplete="off" aria-label="Management key"><input id="name" placeholder="Model tag, e.g. qwen3:8b" aria-label="Model tag"><button id="pull">Pull model</button></div>
 <p>Enter FARM_MODEL_KEY to browse catalogs or make changes. Keep API keys in .env. Use only on a trusted network. Avoid model changes while tasks are running.</p><div id="state" class="green"></div><div id="error" role="alert"></div></article><article>
+<div class="row"><strong>Provider keys</strong><button id="checkKeys">Check keys</button></div>
+<p id="keyNote" role="status">Enter your management key to check the worker. API keys stay in .env.</p>
+<div id="keyList"></div></article><article>
 <div class="row"><strong>Model catalog</strong>
 <select id="provider" aria-label="Provider">
 <option value="ollama">Ollama library</option><option value="claude">Anthropic Claude</option>
@@ -185,10 +188,55 @@ const guides={
  router:'One automatic route. Set FARM_OPENROUTER_FREE=1 and FARM_OPENROUTER_API_KEY in .env and recreate API and worker.'
 };
 let records=[],family='',generation=0,poll,installed=new Set(),locked=false;
+const providers={openrouter:['OpenRouter','openrouter::'],gemini:['Google Gemini','gemini-api::'],claude:['Anthropic Claude','claude-api::'],freeai:['Free.ai','free-ai::'],external:['OpenAI / custom','external:']};
+let flags=null,enabledModels=[],keyRevision=0;
+function showKeys(){
+ const list=$('keyList');list.replaceChildren();
+ for(const [id,[label,prefix]] of Object.entries(providers)){
+  const row=add(list,'div','','row entry'), count=enabledModels.filter(m=>m.startsWith(prefix)).length;
+  add(row,'strong',label);
+  add(row,'span',flags===null?'Not checked':flags[id]?'Key configured':'No key',flags?.[id]?'green':'');
+  add(row,'small',locked&&id!=='openrouter'?'Zero Budget blocks access':count+' enabled');
+  const btn=add(row,'button',id==='openrouter'?'Settings':'Models');
+  btn.onclick=()=>{$('provider').value=id==='openrouter'?'router':id;selectProvider();$('discover').scrollIntoView({block:'nearest'})};
+ }
+}
+async function checkKeys(){
+ const rev=++keyRevision;
+ flags=null;showKeys();
+ if(!$('key').value.trim()){$('keyNote').textContent='Enter FARM_MODEL_KEY in Management key first.';return}
+ $('keyNote').textContent='Checking worker configuration...';
+ $('checkKeys').disabled=true;
+ try{
+  for(let i=0;i<30;i++){
+   if(rev!==keyRevision)return;
+   const r=await request('/catalog/key-status'+(i?'':'?check=true'),{});
+   if(rev!==keyRevision)return;
+   if(r.flags){
+    flags=r.flags;showKeys();guide();
+    $('keyNote').textContent='Worker configuration only. Keys have not been tested with providers. Fetch models, then enable the IDs you want in Developer.';
+    return;
+   }
+   await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+  throw Error('Worker busy or unavailable. Check again after the build.');
+ }catch(e){if(rev===keyRevision)$('keyNote').textContent=e.message}
+ finally{if(rev===keyRevision)$('checkKeys').disabled=false}
+}
+function guide(){
+ const p=source(),k=p==='router'?'openrouter':p;
+ $('guide').textContent=locked&&p!=='ollama'&&p!=='router'?'Zero Budget blocks this provider.':
+  flags?.[k]&&p!=='router'?'Key configured. Fetch models and select Enable. Developer hides paid models in Zero Budget mode.':
+  flags?.[k]?'Key configured. OpenRouter Free also requires FARM_OPENROUTER_FREE=1.':
+  p==='ollama'||flags?guides[p]:'Check keys to see worker settings. '+guides[p];
+}
+$('checkKeys').onclick=checkKeys;
+$('key').oninput=()=>{++keyRevision;flags=null;$('checkKeys').disabled=false;$('keyNote').textContent='Use Check keys to read worker settings.';showKeys();guide()};
+$('key').onkeydown=e=>{if(e.key==='Enter')checkKeys()};
 const source=()=>$('provider').value;
 async function active(){
  const v=await request('/catalog/active');
- locked=v.locked;
+ locked=v.locked;enabledModels=v.models;showKeys();guide();
  $('active').textContent=(locked?'Zero Budget · 0 paid tokens — ':'')+(v.models.join(' · ')||'None enabled');
 }
 function render(){
@@ -239,7 +287,10 @@ async function load(action='list',name=''){
     return {name:n,label:on?(v.locked?'Saved · blocked':'Enabled'):'',
      action:on?'Disable':v.locked?'':'Enable',run:()=>load(on?'disable':'enable',n)};
    });
-   if(action==='enable'||action==='disable')await active();
+   if(action==='enable'||action==='disable'){
+    await active();
+    if(id===generation)$('guide').textContent=name+(action==='enable'?' enabled. Open Developer to select it. Check Zero Budget if hidden.':' disabled.');
+   }
   }
   if(id===generation)render();
  }catch(e){if(id===generation){$('summary').textContent='';$('error').textContent=e.message}}
@@ -248,7 +299,7 @@ async function load(action='list',name=''){
 function selectProvider(){
  ++generation;clearTimeout(poll);records=[];family='';
  const p=source(),router=p==='router',blocked=locked&&p!=='ollama'&&!router;
- $('guide').textContent=blocked?'Zero Budget blocks this provider.':guides[p];
+ guide();
  $('back').hidden=true;$('search').value='';$('items').replaceChildren();
  $('summary').textContent='';$('error').textContent='';
  $('discover').disabled=blocked;$('discover').hidden=router;

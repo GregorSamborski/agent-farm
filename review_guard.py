@@ -67,13 +67,32 @@ def ask(cfg,kind,msg,data):
 def review(cfg,data,src):
     import developer as d
     msg="Review only current requirements. Give each reproducible blocker a defect with path and exact quote of the offending code. Return empty findings if none. Put speculative issues in suggestions."
-    for attempt in range(2):
-        result=ask(cfg,"guard_review",msg,data)
-        if not result.findings or valid(result.findings,src):
-            return d.Verdict(summary=result.summary,suggestions=result.suggestions,
-                defects=[f"{x.path}: {x.defect} [{x.quote}]" for x in result.findings])
-        msg+=" Previous citation failed exact matching. Correct the path or quote."
-    raise InterruptedError("Review paused: invalid source citations twice.")
+    import recovery
+
+    def request(prompt):
+        try:
+            return d.generate(cfg,prompt+RULE,data,"guard_review")
+        except (ValueError,RuntimeError) as exc:
+            raise InterruptedError("Incomplete evidence decision: guard_review "+str(exc)[:160]) from exc
+
+    def check(raw):
+        result=Review.model_validate_json(raw)
+        if result.findings and not valid(result.findings,src):
+            raise ValueError("Invalid source citations")
+        return result
+
+    def correct(raw,exc):
+        hint = ("Correct the path or exact quote." if str(exc)=="Invalid source citations"
+                else "Return all required review fields in the specified JSON format.")
+        return lambda: request(msg+" Previous response rejected. "+hint)
+
+    try:
+        result=recovery.validated_call(lambda: request(msg),check,correct)
+    except ValueError as exc:
+        raise InterruptedError("Review paused after two rejected answers: "+str(exc)[:160]) from exc
+    return d.Verdict(summary=result.summary,suggestions=result.suggestions,
+        defects=[f"{x.path}: {x.defect} [{x.quote}]" for x in result.findings])
+
 
 def resolve(b,writer,data,src,state,progress):
     progress("Checking disputed findings",writer.model,"Developer")

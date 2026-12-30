@@ -77,3 +77,58 @@ def rebuild(state,root,worker,locked):
         return reads,patch,snippets,outputs,diff
     except (ValueError,TypeError,KeyError,IndexError,OSError,SyntaxError) as exc:
         raise Blocked("Cannot reproduce checkpoint candidate; no changes committed") from exc
+
+
+ROLES = ("model","alternate","third","manager","reviewer","architect","qa_model","diagnostician")
+
+
+def fork(state, brief, source, mode):
+    """Continue a server-owned snapshot. Never accept edits or a plan from the client."""
+    from copy import deepcopy
+    from fastapi import HTTPException
+    saved=deepcopy(state)
+    head=brief.workspace_head
+    cp=saved.get("workspace_checkpoint")
+    tickets=saved.get("tickets")
+    if (not head or saved.get("workspace_head")!=head or saved.get("workspace")!=brief.workspace
+            or not isinstance(cp,dict) or not isinstance(tickets,list) or not tickets):
+        raise HTTPException(409,"Checkpoint or work branch changed. Open the latest build.")
+    try:
+        if saved.get("commits") and saved["commits"][-1]["id"]!=head:
+            raise ValueError
+        elapsed,left=resume(saved,head,brief.repairs)
+        step,ticket=next((i,t) for i,t in enumerate(tickets,1) if t["status"]!="done")
+        if ticket["status"] not in ("pending","active") or not ticket["task"] or not ticket["check"]:
+            raise ValueError
+    except (Blocked,ValueError,TypeError,KeyError,AttributeError,IndexError,StopIteration) as exc:
+        raise HTTPException(409,"Checkpoint incomplete, damaged or no unfinished ticket.") from exc
+    if mode=="resume" and elapsed>=brief.minutes*60:
+        raise HTTPException(409,"Time budget exhausted. Use Retry step to renew it.")
+    event=dict(source=source,mode=mode,step=step,phase=cp.get("phase",""),seconds=elapsed,
+               repairs=left,previous_reason=saved.get("pause_reason",""),
+               previous_restarts=saved.pop("restart_history",[]))
+    saved.setdefault("manual_history",[]).append(event)
+    if mode=="retry":
+        discard(saved)
+        stamp(saved,head,0,brief.repairs,"Retry current step")
+        for field in ("loop_guard","loop_next","qa_plan_attempted","qa_recovery","qa_rejected_draft",
+                      "compared","ticket_qa","visual_results","qa_comparison"):
+            ticket.pop(field,None)
+        ticket.update(tries=0,total_tries=0)
+        saved.pop("empty_writes",None)
+        saved["seconds"]=0
+    pool=[m for m in (brief.model,brief.alternate,brief.third) if m]
+    for t in tickets:
+        if t["status"]!="done" and t.get("owner") not in pool:
+            if t is ticket and "candidate" in cp:
+                # The original author is part of the checksummed candidate identity.
+                # Reassign only after validating and reconstructing that candidate.
+                continue
+            slot=next((k for k in ("model","alternate","third") if saved.get(k)==t.get("owner")),"model")
+            t["owner"]=getattr(brief,slot) or brief.model
+    saved.update(brief.model_dump())
+    saved.update(passed=False,issues=[],_manual_resume=mode)
+    for field in ("pause_reason","activity","failure_trace","restart_id","_worker_resume"):
+        saved.pop(field,None)
+    saved.setdefault("log",[]).append(f"Manual {mode} · {source[:8]} · step {step} · {event['phase']}")
+    return saved
