@@ -17,29 +17,66 @@ class Recovery(tm.TestCase):
         w.Builds.setUp(self)
         self.brief.update(autonomy=True,repairs=2)
 
-    def test_escalate(self):
-        self.brief.update(reviewer="review",diagnostician="boss")
-        calls=[]
-        replies=iter([w.EMPTY,w.edit(("x.py","","x=1")),tm.review("incorrect"),advice(),
-                      w.EMPTY,w.edit(("x.py","","x=2")),tm.review("still incorrect"),advice(),
-                      w.EMPTY,w.edit(("x.py","","x=3")),tm.review(),tm.output(dict(decision="pass",reason="looks fine"))])
+    def test_foreman_escalates_on_retained_candidate(self):
+        import foreman_control as fc
+        self.brief.update(manager="boss", alternate="backup", reviewer="review", delegation=True)
+        repair_models=[]
+        decisions=[]
+        reviewed=[]
         def answer(b,instruction,data,plan):
-            if plan=="recovery":
-                self.assertIn("Traceback",data["error"])
-                self.assertIn("x.py",data["diff"])
-                calls.append(b.model)
-            return next(replies)
+            if plan=="assign":
+                return tm.plan(tm.ticket("Build counter"))
+            if plan=="ws_read":
+                self.assertFalse((self.root/"x.py").exists())
+                return w.read("x.py") if reviewed else w.EMPTY
+            if plan=="ws_edit":
+                return w.edit(("x.py","","x=1"))
+            if plan=="review":
+                content=data["candidate"]["files"]["x.py"]
+                reviewed.append(content)
+                return tm.review("amount incorrect") if content!="x=3" else tm.review()
+            if plan=="assess":
+                return tm.decision("accept")
+            if plan=="arbitrate":
+                self.assertEqual(b.model,"boss")
+                target="edit_"+fc.fingerprint("dev" if not decisions else "backup")[:12]
+                self.assertIn(target,data["choices"])
+                decisions.append(target)
+                return tm.output(dict(target=target,reason="Correct the amount incrementally"))
+            if plan=="ws_lines":
+                repair_models.append(b.model)
+                self.assertIn("x="+str(len(repair_models)),str(data["snippets"]))
+                return w.replace("x.py","x="+str(len(repair_models)+1))
+            self.fail("Unexpected model stage: "+str(plan))
         r=self.job(answer)["result"]
         self.assertTrue(r["passed"],r["log"])
-        self.assertEqual(calls,["dev","boss"])
-        self.assertIn("Round once",(self.root/"LESSONS.md").read_text())
+        self.assertEqual(repair_models,["dev","backup"])
+        self.assertEqual(reviewed,["x=1","x=2","x=3"])
+        self.assertEqual((self.root/"x.py").read_text(),"x=3")
         self.assertEqual(len(r["commits"]),1)
 
-    def test_replay(self):
+    def test_repair_requires_fresh_review(self):
         self.brief.update(reviewer="review")
-        r=self.job([w.EMPTY,w.edit(("x.py","","x=1")),tm.review("wrong"),advice("Reviewer"),tm.review()])["result"]
+        reviewed=[]
+        def answer(b,instruction,data,plan):
+            if plan=="ws_read":
+                return w.read("x.py") if reviewed else w.EMPTY
+            if plan=="ws_edit":
+                return w.edit(("x.py","","x=1"))
+            if plan=="review":
+                content=data["candidate"]["files"]["x.py"]
+                reviewed.append(content)
+                self.assertFalse((self.root/"x.py").exists())
+                return tm.review("wrong") if content=="x=1" else tm.review()
+            if plan=="ws_lines":
+                return w.replace("x.py","x=2")
+            self.fail("Unexpected model stage: "+str(plan))
+        r=self.job(answer)["result"]
         self.assertTrue(r["passed"],r["log"])
+        self.assertEqual(reviewed,["x=1","x=2"])
         self.assertEqual(len(r["reviews"]),2)
+        self.assertEqual(len(r["commits"]),1)
+        self.assertEqual((self.root/"x.py").read_text(),"x=2")
 
     def test_limits(self):
         token=tm.developer.call_state.set(None)

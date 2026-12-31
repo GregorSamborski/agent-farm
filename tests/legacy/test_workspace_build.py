@@ -9,6 +9,14 @@ def edit(*rows):
     return tm.output(dict(edits=[dict(path=p,search=s,replace=r) for p,s,r in rows]))
 
 
+def read(*paths):
+    return tm.output(dict(reads=[dict(path=path) for path in paths]))
+
+
+def replace(path, text):
+    return tm.output(dict(edits=[dict(path=path, mode="whole", first=0, last=0, replace=text)]))
+
+
 EMPTY=tm.output(dict(reads=[]))
 
 

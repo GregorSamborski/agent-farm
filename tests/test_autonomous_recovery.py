@@ -82,20 +82,45 @@ class Recovery(unittest.TestCase):
         self.assertEqual(len(result["commits"]),1)
         self.assertIn("observe",result["tickets"][0]["qa_recovery"])
 
-    def test_stalled_worker_uses_new_plan(self):
+    def test_malformed_repair_preserves_candidate_for_alternative_plan(self):
         from tests.legacy import test_workspace_build as wb
         from tests.legacy import test_manager as tm
-        import loop_guard
-        from tests.legacy.test_recovery import advice
+        import foreman_control as fc
         wb.Builds.setUp(self)
         self.start=lambda:wb.Builds.start(self)
-        self.brief.update(reviewer="review",autonomy=True,repairs=1)
-        limits=dict(loop_guard.limits(),stall=1)
-        with patch.object(loop_guard,"limits",return_value=limits):
-            result=wb.Builds.job(self,[wb.EMPTY,wb.edit(("x.py","","x=1")),
-                tm.review("amount incorrect"),advice(),wb.EMPTY,
-                wb.edit(("x.py","","x=2")),tm.review()])["result"]
+        self.brief.update(manager="boss",reviewer="review",autonomy=True,repairs=2)
+        strategies=[]
+        reviewed=[]
+        def answer(b,instruction,data,plan):
+            if plan=="assign":
+                return tm.plan(tm.ticket("Build counter"))
+            if plan=="ws_read":
+                return wb.read("x.py") if reviewed else wb.EMPTY
+            if plan=="ws_edit":
+                return wb.edit(("x.py","","x=1"))
+            if plan=="review":
+                current=data["candidate"]["files"]["x.py"]
+                reviewed.append(current)
+                return tm.review("amount incorrect") if current=="x=1" else tm.review()
+            if plan=="assess":
+                return tm.decision("accept")
+            if plan=="arbitrate":
+                key=("edit_" if not strategies else "rework_")+fc.fingerprint("dev")[:12]
+                self.assertIn(key,data["choices"])
+                strategies.append(key)
+                return tm.output(dict(target=key,reason="Revise retained source"))
+            if plan=="ws_lines":
+                self.assertIn("x=1",str(data["snippets"]))
+                self.assertFalse((self.root/"x.py").exists())
+                if len(strategies)==1:
+                    return "{}"  # malformed edit schema, must not overwrite checkpoint
+                self.assertIn("Rework",data["repair_approach"])
+                return wb.replace("x.py","x=2")
+            self.fail("Unexpected model stage: "+str(plan))
+        result=wb.Builds.job(self,answer)["result"]
         self.assertTrue(result["passed"],result["log"])
-        self.assertEqual(result["tickets"][0]["cycle_replan"],"REPLAN")
-        self.assertIn("one diagnosed replan",str(result["log"]))
+        self.assertEqual(len(strategies),2)
+        self.assertIn("previous candidate retained",str(result["log"]))
+        self.assertEqual(len(result["commits"]),1)
+        self.assertEqual(reviewed,["x=1","x=2"])
         self.assertEqual((self.root/"x.py").read_text(),"x=2")

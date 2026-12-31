@@ -1,6 +1,5 @@
 from tests.legacy import test_workspace_build as w
 from tests.legacy.test_workspace_build import tm
-from tests.legacy.test_recovery import advice
 from unittest.mock import patch
 import delegation
 
@@ -39,15 +38,55 @@ class Handoff(tm.TestCase):
             actor,replay=delegation.route(b,{"log":[]},{"task":"test","check":"test","tries":1},1,lambda *a:None,"dev","dev","unknown")
             self.assertEqual((actor,replay),("backup",False))
 
-    def test_qa_forward(self):
-        self.brief.update(manager="",automatic_qa=True,lock_html=False)
+    def test_foreman_delegates_browser_repair_to_backup(self):
+        import base64
+        import foreman_control as fc
+        self.brief.update(qa_model="review",automatic_qa=True,lock_html=False)
         from tests.legacy import test_automatic_qa as q
-        calls=[]
-        replies=iter([q.PLAN,q.SCOPE,w.EMPTY,w.edit(("index.html","",q.HTML)),q.DEFECT,advice("QA"),reply("forward","Alternate"),reply("accept"),w.EMPTY,w.edit(("index.html","",q.HTML+" OK"))])
+        bad=q.HTML.replace("Gold 50","Gold 40")
+        writers=[]
+        observations=[]
         def answer(b,instruction,data,plan):
-            if plan=="ws_edit":calls.append(b.model)
-            return next(replies)
-        with patch.object(tm.developer,"check",side_effect=[dict(issues=[],qa_results=[dict(status="FAIL",detail="bad")]) for _ in range(2)]+[q.PASS]):
+            if plan=="assign":
+                return tm.plan(tm.ticket("Shop"))
+            if plan=="qa_plan":
+                return q.PLAN
+            if plan=="qa_scope":
+                return q.SCOPE
+            if plan=="ws_read":
+                return w.read("index.html") if observations else w.EMPTY
+            if plan=="ws_edit":
+                writers.append(b.model)
+                return w.edit(("index.html","",bad))
+            if plan=="coverage":
+                return q.DEFECT if "failures" in data else tm.output(dict(checks=[dict(proven=True,reason="Purchase assertion proves the requested amount")]))
+            if plan=="assess":
+                return tm.decision("accept")
+            if plan=="arbitrate":
+                self.assertEqual(b.model,"boss")
+                key="edit_"+fc.fingerprint("backup")[:12]
+                self.assertIn(key,data["choices"])
+                return tm.output(dict(target=key,reason="Correct the amount to 50"))
+            if plan=="ws_lines":
+                writers.append(b.model)
+                self.assertIn("Gold 40",str(data["snippets"]))
+                return w.replace("index.html",q.HTML)
+            self.fail("Unexpected model stage: "+str(plan))
+        def browser(files,*args,**kwargs):
+            self.assertFalse((self.root/"index.html").exists())
+            cases=kwargs.get("cases")
+            if not cases:
+                return dict(issues=[])
+            self.assertEqual(cases,[q.CASE])
+            html=base64.b64decode(files["index.html"]["data"]).decode()
+            observations.append(html)
+            return q.PASS if html==q.HTML else dict(issues=[],qa_results=[dict(status="FAIL",detail="Gold 40")])
+        with patch.object(tm.developer,"check",side_effect=browser):
             r=self.job(answer)["result"]
         self.assertTrue(r["passed"],r["log"])
-        self.assertEqual(calls,["dev","backup"])
+        self.assertEqual(writers,["dev","backup"])
+        self.assertIn(bad,observations)
+        self.assertEqual(observations[-1],q.HTML)
+        self.assertEqual(r["qa_results"][0]["status"],"PASS")
+        self.assertEqual(len(r["commits"]),1)
+        self.assertEqual((self.root/"index.html").read_text(),q.HTML)

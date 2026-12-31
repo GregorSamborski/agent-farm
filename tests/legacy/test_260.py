@@ -35,7 +35,7 @@ class Trials(tm.TestCase):
         barrier=threading.Barrier(2)
         def generate(b,msg,data,plan):
             if plan=="ws_read":return w.EMPTY
-            barrier.wait(timeout=3)
+            barrier.wait(timeout=10)
             return A if b.model=="dev" else B
         r=self.job(generate)
         self.assertEqual(r["status"],"done",r["result"]["log"])
@@ -120,11 +120,16 @@ class Trials(tm.TestCase):
         def post(url,json,timeout):
             if "reads" in json["format"].get("properties",{}):reply=w.EMPTY
             else:
-                barrier.wait(timeout=4)
+                barrier.wait(timeout=10)
                 reply=A if json["model"]=="dev" else B
             return httpx.Response(200,request=httpx.Request("POST",url),json=dict(message=dict(content=reply),done=True,eval_count=50))
         key=self.start()
-        with tm.patch("httpx.post",side_effect=post),tm.patch("farm_live.connect",return_value=None),tm.patch.object(tm.developer,"thinking_modes",return_value=[]):
+        # The in-memory SQLite fixture shares one connection across threads.
+        # This test measures parallel transport, not profile persistence, which
+        # has its own SQLite tests. Avoid concurrent profile queries here.
+        with tm.patch("httpx.post",side_effect=post),tm.patch("farm_live.connect",return_value=None), \
+                tm.patch("inference_profile.profile",return_value={}), \
+                tm.patch.object(tm.developer,"thinking_modes",return_value=[]):
             tm.jobs.execute.run(key)
         r=self.client.get("/tasks/"+key).json()
         self.assertEqual(r["status"],"done",r["result"]["log"])

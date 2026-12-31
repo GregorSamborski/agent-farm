@@ -7,6 +7,7 @@ Releases are listed newest first. Each heading uses the version reported by the 
 - Remove obsolete patch delivery files from the application repository.
 - Name recent regression modules by feature and include visual section checks in normal test discovery.
 - Separate contributor CI from live installation smoke checks; support isolated database, memory and host ports for disposable installations.
+- Refresh the five historical recovery scenarios to exercise retained candidates, explicit recovery delegation, fresh review and failure preservation.
 - Keep existing runtime behaviour and version unchanged.
 
 ## 0.32.3 - Bounded acceptance context

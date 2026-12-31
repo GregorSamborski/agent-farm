@@ -17,18 +17,12 @@ New regression files are named after the functionality they protect. The
 fixtures such as `test_manager`, `test_workspace_build` and
 `test_automatic_qa`. Do not delete that directory wholesale.
 
-## Known test debt
+## Recovery regression coverage
 
-The cleanup leaves five tests failing on the current recovery architecture:
-
-- `legacy.test_271.Timing.test_dispute`
-- `legacy.test_delegation.Handoff.test_qa_forward`
-- `legacy.test_recovery.Recovery.test_escalate`
-- `legacy.test_recovery.Recovery.test_replay`
-- `test_autonomous_recovery.Recovery.test_stalled_worker_uses_new_plan`
-
-These simulations still supply replies for the historical advice/handoff
-sequence, whereas the worker can now retain and incrementally repair the
-candidate. Adapt the scenarios to the current contract and verify the
-end-to-end worker outcomes before removing or replacing them. They remain
-enabled in CI; a red result must not be interpreted as a verified release.
+The recovery simulations use the current candidate-repair protocol rather
+than the historical advice/handoff reply sequence. They verify that rejected
+changes remain uncommitted, a configured foreman can select a different
+developer, every corrected candidate undergoes fresh review and browser
+checks, and malformed repairs preserve the last valid candidate. Model
+replies and browser reports are simulated; the Git/workspace and SQLite
+paths are exercised locally.
