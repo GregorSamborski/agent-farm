@@ -4,6 +4,7 @@ import json
 from collections import Counter
 import automatic_qa as auto
 import recovery
+from qa_decision import kind
 from ticket_qa import Blocked
 
 
@@ -16,6 +17,7 @@ def compact(row):
     last=(row.get("trace") or [{}])[-1]
     return dict(status=row.get("status","UNVERIFIED"),
                 detail=recovery.clean(row.get("detail",""))[:240],
+                failure_kind=kind(row),
                 step=last.get("step"),selector=last.get("selector"),action=last.get("action"))
 
 
@@ -73,7 +75,8 @@ class Baseline:
         for i,(case,old) in enumerate(zip(cases,prior[1])):
             new=compact(rows[i] if i<len(rows) and not report.get("issues") else {})
             pairs.append(dict(name=case["name"],before=old["status"],after=new["status"],
-                              baseline_detail=old["detail"],transition=transition(old,new)))
+                              baseline_detail=old["detail"],baseline_kind=old.get("failure_kind"),
+                              failure_kind=new["failure_kind"],transition=transition(old,new)))
         evidence=dict(head=self.head,suite=fingerprint(cases),checks=pairs)
         state["qa_comparison"]=evidence
         t["qa_comparison"]=evidence

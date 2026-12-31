@@ -2,6 +2,51 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## 0.32.3 - Bounded acceptance context
+
+- Send the current ticket contract to the foreman rather than accumulated QA and recovery history at stage acceptance.
+- Retain the actual candidate, diff, current browser and visual evidence, reviewer blockers and original brief. Keep the complete ticket and history for worker-side acceptance and project memory.
+- Log the ticket context reduction without modifying checkpoint data or weakening acceptance gates.
+
+## 0.32.2 - Independent visual observation
+
+- Reuse current captured frames for one independent configured local observer when the primary is inconclusive; never reroll confirmed failures or turn uncertainty into a pass.
+- Treat an explicitly selected vision model as the primary, allowing configured local alternatives only during autonomous delegated recovery.
+- Separate browser and visual recovery decision ledgers, including existing checkpoint history; preserve overall repair and time budgets.
+- Identify visual gaps from observed outcomes rather than changing diagnostic prose. Keep the complete browser and visual acceptance gates.
+
+## 0.32.1 - Observed recovery outcomes
+
+- Identify browser disputes by actual case and failed observation rather than model diagnosis prose or timing metadata.
+- Persist strategy outcomes and reasons in workspace team memory; distinguish unchanged failures, changed evidence and committed work.
+- Normalize duplicated explicit CSS comparison operators in generated active-ticket cases without modifying saved or baseline-passing regressions.
+- Allow configured local specialists to plan independent QA experiments and retain existing checkpoint and budget limits.
+
+## 0.32.0 - Foreman recovery control
+
+- Route exhausted QA replans and stalled implementation repairs through bounded foreman-selected capabilities instead of automatic pauses.
+- Keep rejected evidence and decision history; do not repeat an action on identical evidence, but allow a new approach when evidence changes.
+- Allow an explicitly configured local backup foreman to take over the active ticket by decision. Preserve role settings, acceptance criteria, checkpoints, and saved regressions.
+- Retain hard safety and budget limits. Unverified evidence never authorizes a commit.
+
+## 0.31.2 - Explicit CSS comparisons and combined QA evidence
+
+- Support explicit equals, contains, starts_with and ends_with CSS assertions, with legacy exact comparisons unchanged.
+- Allow relevant partial browser plans to proceed to required visual inspection. Audit the combined current browser and visual evidence against the complete ticket criterion.
+- Preserve saved regression cases and reject incomplete or contradictory combined evidence.
+
+## 0.31.1 - Browser-owned selector validation
+
+- Remove the custom CSS subset; pass bounded standard CSS selectors to Chromium for syntax validation.
+- Retain browser results when coverage is inconclusive, and route rejected ticket-owned scenarios to bounded replanning on the same candidate.
+- Remember rejected scenarios and reasons per candidate; reject identical replacements without banning selectors across projects.
+
+## 0.31.0 - Browser QA evidence and recovery
+
+- Check all matching elements for visibility and computed CSS assertions; retain unique targets for interactions.
+- Record matched elements and failure categories, distinguish assertion mismatches from broken tests and missing observations.
+- Route invalid drafts and disputed new assertions to test planning, preserve regression checks, and bound incomplete browser retries without model arbitration.
+
 ## 0.30.7 - Integrated cockpit panels
 
 - Replace seven panel frames with scoped views. Keep standalone routes and unsaved form state across tab changes. Filter tasks, agents and chat history.

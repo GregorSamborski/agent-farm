@@ -56,9 +56,71 @@ def discard(state):
     state.get("workspace_checkpoint",{}).pop("candidate",None)
 
 
+def overlay(root,stage,paths,worker,locked):
+    """Derive a cumulative, checked diff against the last accepted commit."""
+    import difflib
+    files={}
+    patches=[]
+    for path in sorted(set(paths)):
+        if not worker.allowed(path) or (locked and path.lower().split("/")[-1]=="index.html"):
+            raise ValueError("Protected file: "+path)
+        base=worker.ws.target(root,path)
+        old=base.read_bytes().decode("utf-8") if base.exists() else ""
+        new=worker.ws.target(stage,path).read_bytes().decode("utf-8")
+        if old==new:continue
+        if not new.strip() or len(new.encode())>worker.ws.LIMIT or "\x00" in new:
+            raise ValueError("Invalid accumulated file: "+path)
+        oldlines,newlines=old.splitlines(True),new.splitlines(True)
+        offsets=[0]
+        for line in oldlines:offsets.append(offsets[-1]+len(line))
+        changes=[(offsets[i],offsets[j],"".join(newlines[k:l]))
+                 for op,i,j,k,l in difflib.SequenceMatcher(None,oldlines,newlines).get_opcodes() if op!="equal"]
+        files[path]=dict(before=digest(old) if base.exists() else None,after=digest(new),changes=changes)
+        patches.extend(difflib.unified_diff(oldlines,newlines,
+                       "old/"+path,"new/"+path,n=2))
+    diff="".join(patches)
+    if not diff or len(diff)>16000:
+        raise ValueError("Accumulated change empty or too large. Keep repair focused.")
+    return files,diff
+
+
+def save_overlay(state,head,number,ticket,actor,files,diff):
+    """Only worker-produced, already validated files enter the snapshot."""
+    body=dict(head=head,ticket=identity(number,ticket),actor=actor,overlay=files,diff=digest(diff))
+    state["workspace_checkpoint"]["candidate"]=dict(body=body,checksum=digest(body))
+
+
+def rebuild_overlay(body,root,worker,locked):
+    edits=[]
+    reads=[]
+    for path,item in sorted(body["overlay"].items()):
+        if not worker.allowed(path):raise ValueError("Invalid pending path")
+        base=worker.ws.target(root,path)
+        old=base.read_bytes().decode("utf-8") if base.exists() else ""
+        if item["before"]!=(digest(old) if base.exists() else None):raise ValueError("Pending base changed")
+        new=old
+        edge=len(old)
+        for start,end,replacement in reversed(item["changes"]):
+            if type(start)!=int or type(end)!=int or not 0<=start<=end<=edge:
+                raise ValueError("Invalid pending edit span")
+            new=new[:start]+replacement+new[end:]
+            edge=start
+        if digest(new)!=item["after"]:raise ValueError("Changed overlay file")
+        reads.append(dict(path=path,offset=0,text=old))
+        edits.append(worker.Edit.model_construct(path=path,search=old,replace=new))
+    # The server created this overlay from already validated range/exact edits.
+    # Whole replacements are internal replay, never an input format for models.
+    patch=worker.Patch.model_construct(edits=edits)
+    outputs,diff=worker.edit_files(root,reads,patch,locked,full=True)
+    if digest(diff)!=body["diff"]:raise ValueError("Changed overlay result")
+    windows=[dict(path=p,offset=0,text=text[:3000]) for p,text in list(outputs.items())[:4]]
+    return windows,None,windows,outputs,diff
+
+
 def rebuild(state,root,worker,locked):
     body=state["workspace_checkpoint"]["candidate"]["body"]
     try:
+        if "overlay" in body:return rebuild_overlay(body,root,worker,locked)
         reads=[]
         for path,offset,length in body["reads"]:
             if not worker.allowed(path) or offset<0 or length<0:raise ValueError("Invalid source window")
@@ -118,6 +180,19 @@ def fork(state, brief, source, mode):
         saved.pop("empty_writes",None)
         saved["seconds"]=0
     pool=[m for m in (brief.model,brief.alternate,brief.third) if m]
+    changed=[role for role in ROLES if saved.get(role,"")!=getattr(brief,role,"")]
+    if changed:
+        event["team_changes"]=changed
+        saved["log"].append("Resume team changed · "+", ".join(changed))
+        if ticket.get("repair_pending",{}).get("model") not in pool:
+            ticket.pop("repair_pending",None)
+        strategy=ticket.get("qa_strategy",{})
+        if strategy.get("slot") in changed:
+            ticket.pop("qa_strategy",None)
+            ticket.pop("qa_plan_attempted",None)
+    if mode=="retry":
+        ticket.pop("repair_pending",None)
+        ticket.pop("final_recheck",None)
     for t in tickets:
         if t["status"]!="done" and t.get("owner") not in pool:
             if t is ticket and "candidate" in cp:
@@ -128,7 +203,7 @@ def fork(state, brief, source, mode):
             t["owner"]=getattr(brief,slot) or brief.model
     saved.update(brief.model_dump())
     saved.update(passed=False,issues=[],_manual_resume=mode)
-    for field in ("pause_reason","activity","failure_trace","restart_id","_worker_resume"):
+    for field in ("build_outcome","outcome_warnings","last_write_model","pause_reason","activity","failure_trace","restart_id","_worker_resume"):
         saved.pop(field,None)
     saved.setdefault("log",[]).append(f"Manual {mode} · {source[:8]} · step {step} · {event['phase']}")
     return saved

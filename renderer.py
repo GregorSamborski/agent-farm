@@ -54,13 +54,55 @@ def three_lives(page):
     return ""
 
 
+def collection_assertion(loc, action, value, matched, event, deadline, operator="equals"):
+    """All matching elements must satisfy a read-only visibility/style check."""
+    from qa_decision import TestError, EvidenceGap
+    from qa_css import style_assertion,compare_style,class_expectation
+    event.pop("failed_match",None)
+    event["checked"]=0
+    if not matched:
+        return False,"missing"
+    if matched>64:
+        raise EvidenceGap(f"Collection exceeds 64 elements ({matched}); use a narrower selector")
+    if action=="css":
+        try:prop,expected=style_assertion(value,operator)
+        except ValueError as exc:raise TestError(str(exc)) from exc
+        event.update(operator=operator,property=prop,expected=expected[:384])
+    for i in range(matched):
+        if time.monotonic()>=deadline:
+            raise EvidenceGap("Browser time budget exceeded while checking collection")
+        item=loc if matched==1 else loc.nth(i)
+        visible=item.is_visible()
+        actual="visible" if visible else "hidden"
+        ok=visible if action!="hidden" else not visible
+        if visible and action=="css":
+            if prop=="class":
+                token,wanted=class_expectation(expected,operator)
+                present=item.evaluate("(el, token) => el.classList.contains(token)",token)
+                event.update(source="classList",token=token,required=wanted)
+                actual=token+(" present" if present else " absent")
+                ok=present is wanted
+            else:
+                actual=item.evaluate("(el,p)=>getComputedStyle(el).getPropertyValue(p)",prop)
+                if not actual:raise TestError("Unknown or empty computed property")
+                ok=compare_style(actual,expected,operator)
+        event["checked"]=i+1
+        if not ok:
+            event["failed_match"]=i+1
+            if matched>1:actual=f"match {i+1}/{matched}: {actual}"
+            return False,actual
+    if loc.count()!=matched:
+        raise EvidenceGap("Collection changed during observation")
+    return True,actual if matched==1 else f"all {matched}: {actual}"
+
+
 def run_cases(browser,route,url,cases):
-    import re,qa_clock
+    import re,qa_clock,qa_decision
     rows=[]
     captures=0
     deadline=time.monotonic()+75
     for case in cases[:12]:
-        row=dict(status="UNVERIFIED",detail="Browser time budget exceeded")
+        row=dict(status="UNVERIFIED",detail="Browser time budget exceeded",failure_kind="inconclusive")
         rows.append(row)
         row["trace"]=[]
         event=None
@@ -68,8 +110,13 @@ def run_cases(browser,route,url,cases):
         sim=None
         begin=time.monotonic()
         if time.monotonic()>=deadline:continue
-        context=browser.new_context(service_workers="block",accept_downloads=False,viewport={"width":960,"height":600})
+        context=None
         try:
+            row.pop("failure_kind",None)
+            layout=case.get("layout") if case.get("visual") is True else None
+            width,height={"desktop":(1280,800),"phone":(390,844)}.get(layout,(960,600))
+            context=browser.new_context(service_workers="block",accept_downloads=False,
+                viewport={"width":width,"height":height},is_mobile=layout=="phone",has_touch=layout=="phone")
             context.route("**/*",route)
             page=context.new_page()
             errors=[]
@@ -99,9 +146,23 @@ def run_cases(browser,route,url,cases):
                 if "sample" in payload and not errors:row.update(status="OBSERVED",sample=payload["sample"])
                 else:row.update(detail=str(payload.get("error") or (errors[0] if errors else "Worker did not return observations"))[:220])
                 continue
+            validated_selectors=set()
             def locate(s):
                 from qa_css import normalize
-                sel=normalize(s["selector"])
+                try:sel=normalize(s["selector"])
+                except ValueError as exc:raise qa_decision.TestError(str(exc)) from exc
+                if sel not in validated_selectors:
+                    # Use native CSS parsing, not the Playwright selector DSL.
+                    # The selector is data, never interpolated into JavaScript.
+                    error=page.evaluate("""selector=>{
+                        try { document.querySelector(selector); return null; }
+                        catch(e) { if(e.name==="SyntaxError")return String(e.message); throw e; }
+                    }""",sel)
+                    if isinstance(error,str):
+                        row["error_code"]="selector_syntax"
+                        row["rejected_selector"]=sel
+                        raise qa_decision.TestError("Invalid CSS selector: "+error[:180])
+                    validated_selectors.add(sel)
                 loc=page.locator("css="+sel)
                 if s.get("label"):
                     if s["action"] not in ("click","hover"):raise ValueError("Invalid label")
@@ -191,6 +252,7 @@ def run_cases(browser,route,url,cases):
                 a=s["action"]; v=s.get("value","")
                 step_start=time.monotonic()
                 pre_click=None
+                scroll_evidence=None
                 event=dict(step=i+1,action=a,selector=s.get("selector",""),status="INCOMPLETE")
                 row["trace"].append(event)
                 if a=="manual":raise ValueError("Manual check required")
@@ -200,6 +262,40 @@ def run_cases(browser,route,url,cases):
                 elif a=="fill":locate(s).fill(v)
                 elif a=="select":locate(s).select_option(value=v)
                 elif a=="hover":locate(s).hover()
+                elif a=="scroll":
+                    if not visual or s.get("label") or s.get("value") or s.get("timeout_ms") or s.get("x",-1)!=-1 or s.get("y",-1)!=-1:
+                        raise ValueError("Scroll requires a visual case and only a selector")
+                    loc=locate(s)
+                    if loc.count()!=1 or not loc.is_visible():
+                        raise ValueError("Scroll target must be unique and visible")
+                    loc.evaluate("el=>el.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'})")
+                    sim.advance(80)
+                    scroll_evidence=loc.evaluate("""el=>{
+                        const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                        const children=[];
+                        let truncated=false;
+                        const nodes=el.querySelectorAll('article,li,[class],div');
+                        for(let i=0;i<nodes.length;i++){
+                            if(i>=160){truncated=true;break}
+                            const n=nodes[i], c=getComputedStyle(n);
+                            if(!n.getClientRects().length || c.visibility!=='visible')continue;
+                            const cls=(n.getAttribute('class')||'').slice(0,64);
+                            if(!n.matches('article,li') && !/card|member|step|indicator|tile/i.test(cls)
+                                && c.borderTopStyle==='none' && c.boxShadow==='none')continue;
+                            if(children.length>=12){truncated=true;break}
+                            children.push([i,n.localName,cls,c.borderTop.slice(0,80),c.boxShadow.slice(0,110)]);
+                        }
+                        return {section:el.matches('section'),children,truncated,
+                            rect:[r.x,r.y,r.width,r.height].map(n=>Math.round(n*10)/10),
+                            in_viewport:r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth,
+                            border:['Top','Right','Bottom','Left'].map(side=>({
+                                width:s['border'+side+'Width'],style:s['border'+side+'Style'],
+                                color:s['border'+side+'Color']})),
+                            box_shadow:s.boxShadow.slice(0,200)};
+                    }""")
+                    if not scroll_evidence["in_viewport"]:
+                        raise ValueError("Scroll target did not enter viewport")
+                    scroll_evidence["selector"]=s["selector"]
                 elif a=="click":
                     pos=dict(x=s["x"],y=s["y"]) if s.get("x",-1)>=0 else None
                     loc=locate(s)
@@ -209,7 +305,7 @@ def run_cases(browser,route,url,cases):
                         loc.hover(position=pos)
                         sim.advance(80)
                         pre_click=dict(pixel_samples=measurements(),dom_snapshot=dom_snapshot())
-                    loc.click(position=pos)
+                    loc.click(position=pos,timeout=3000 if not visual and pos is None else 1200)
                     if visual and pos is not None:sim.advance(80)
                 else:
                     until=min(deadline,time.monotonic()+max(0,min(s.get("timeout_ms",0),45000))/1000)
@@ -217,13 +313,19 @@ def run_cases(browser,route,url,cases):
                     if not sim.planned:page.wait_for_timeout(100)
                     loc=locate(s)
                     while True:
-                        present=loc.count()>0
-                        visible=present and loc.is_visible()
-                        ok=visible
-                        actual="visible" if visible else "hidden" if present else "missing"
-                        if a=="hidden":
-                            ok=present and not visible
-                        elif visible:
+                        matched=loc.count()
+                        event["matched"]=matched
+                        present=matched>0
+                        if a in qa_decision.COLLECTION_ACTIONS:
+                            ok,actual=collection_assertion(loc, a, v, matched, event, deadline, s.get("operator","equals"))
+                            visible=False
+                        else:
+                            if matched>1:
+                                raise qa_decision.TestError(f"{a} requires one match, found {matched}: {s['selector']}")
+                            visible=present and loc.is_visible()
+                            ok=visible
+                            actual="visible" if visible else "hidden" if present else "missing"
+                        if a not in qa_decision.COLLECTION_ACTIONS and visible:
                             if a in ("text","exact_text"):
                                 actual=loc.inner_text()
                                 if a=="exact_text":ok=actual.strip()==v.strip()
@@ -236,17 +338,10 @@ def run_cases(browser,route,url,cases):
                             elif a in ("enabled","disabled","checked"):
                                 actual=str(loc.is_checked() if a=="checked" else loc.is_enabled())
                                 ok=actual==("False" if a=="disabled" else "True")
-                            elif a=="css":
-                                prop,sep,expected=v.partition("=")
-                                if not sep or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}",prop):
-                                    raise ValueError("Invalid computed style assertion")
-                                actual=loc.evaluate("(el,p)=>getComputedStyle(el).getPropertyValue(p)",prop)
-                                if not actual:raise ValueError("Unknown or empty computed property")
-                                ok=actual.strip()==expected.strip()
                             elif a=="rect":
                                 import operator
                                 match=re.fullmatch(r"(x|y|width|height)(>=|<=|=|>|<)(-?\d{1,5}(?:\.\d{1,3})?)",v)
-                                if not match:raise ValueError("Invalid geometry assertion")
+                                if not match:raise qa_decision.TestError("Invalid geometry assertion")
                                 field,op,expected=match.groups()
                                 number=loc.evaluate("(el,p)=>el.getBoundingClientRect()[p]",field)
                                 compare={">=":operator.ge,"<=":operator.le,">":operator.gt,"<":operator.lt,
@@ -263,14 +358,18 @@ def run_cases(browser,route,url,cases):
                         if ok:break
                         if sim.planned:sim.check()
                         if (remaining<=0 if sim.planned else time.monotonic()>=until):
-                            raise AssertionError(f'{a} {s["selector"]} expected {v or a}, observed {actual[:100]}')
+                            raise AssertionError(f'{a} {s["selector"]} expected {v or a}, observed {actual[:100]}'
+                                                 +(f' (operator={s["operator"]})' if a=="css" and s.get("operator") else ""))
                         if sim.planned:
                             delta=min(100,remaining)
                             sim.advance(delta)
                             remaining-=delta
                         else:page.wait_for_timeout(100)
                 event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)),**sim.stamp())
-                if visual:capture(s,pre_click)
+                if visual:
+                    capture(s,pre_click)
+                    if scroll_evidence is not None:
+                        frames[-1]["scroll_evidence"]=scroll_evidence
             if case.get("explore"):
                 page.wait_for_timeout(120)
                 row["controls"]=page.evaluate("""()=>Array.from(document.querySelectorAll('button,input,select,[role],canvas,[id]')).filter(e=>e.getClientRects().length).slice(0,30).map(e=>({tag:e.tagName,id:e.id.slice(0,64),type:e.type||'',caption:(e.innerText||'').slice(0,80),disabled:!!e.disabled,width:e.clientWidth,height:e.clientHeight}))""")
@@ -283,12 +382,31 @@ def run_cases(browser,route,url,cases):
                 row.update(status="OBSERVED",detail="Exploration only",console=errors[:4])
                 continue
             if errors or page.url!=url:raise AssertionError(str(errors[:1]) or "Navigation")
+            if visual and layout in ("desktop","phone"):
+                row["layout"]=page.evaluate("""() => ({
+                    width:screen.width, viewport:innerWidth, height:innerHeight,
+                    contentWidth:document.documentElement.scrollWidth,
+                    missingAlt:document.querySelectorAll('img:not([alt])').length,
+                    missingLang:!document.documentElement.lang,
+                    unnamedControls:[...document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea')]
+                      .filter(e=>e.getClientRects().length && !((e.innerText||'').trim() || e.ariaLabel ||
+                        e.getAttribute('aria-labelledby') || e.labels?.length || e.title ||
+                        e.querySelector('img[alt]') || (e.type==='submit' && e.value))).length
+                })""")
             if visual:row.update(status="CAPTURED",frames=frames,detail="Visual sequence")
             else:row.update(status="PASS",detail="Browser assertions passed")
         except AssertionError as exc:
-            row.update(status="FAIL",detail=str(exc)[:220])
+            row.update(status="FAIL",detail=str(exc)[:220],failure_kind="assertion")
         except Exception as exc:
-            row.update(detail=str(exc)[:220])
+            detail=str(exc)
+            if "Locator.click" in detail and len(detail)>220:
+                lines=[line.strip() for line in detail.splitlines()
+                       if "intercepts pointer" in line or "element is not" in line]
+                detail=detail[:72]+" ... "+(lines[-1] if lines else detail[-140:])[:140]
+            row.update(detail=detail[:220])
+            row["failure_kind"]=("test" if isinstance(exc,qa_decision.TestError) else
+                "inconclusive" if isinstance(exc,qa_decision.EvidenceGap) else
+                "infrastructure" if context is None else qa_decision.kind(row))
         finally:
             try:
                 if sim is not None:
@@ -304,7 +422,9 @@ def run_cases(browser,route,url,cases):
                 row["visible_text"]=page.locator("body").inner_text(timeout=500)[:360]
             except Exception:
                 pass
-            context.close()
+            if context is not None:
+                try:context.close()
+                except Exception:pass
     return rows
 
 

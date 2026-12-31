@@ -13,6 +13,7 @@ import workspace_checkpoint as checkpoint
 import visual_qa
 import project_memory
 import recovery, delegation, workspace_tasks as wt
+import repair_session as providers
 import external_models
 import httpx
 import json
@@ -423,6 +424,39 @@ def line_patch(root,reads,patch,locked):
     return edit_files(root,windows,Patch(edits=converted),locked,full=True)
 
 
+def revise_candidate(stage,writer,plan,t,progress,locked):
+    """Read and edit the reconstructed working tree, including previous fixes."""
+    import developer as d
+    tree=inventory(stage,ws.tree(stage),t["task"]+" "+t["check"],
+                   repo_map.Index(),plan.get("candidate",""),1600 if writer.context_tokens<=8192 else 3200)
+    payload=dict(task=t["task"],check=t["check"],original_brief=writer.prompt,
+                 strategy=plan["reason"],evidence=plan["evidence"],tree=tree,
+                 repair_approach=("Rework the affected component using a genuinely different implementation strategy."
+                                  if plan.get("approach")=="rework" else "Make a focused correction."),
+                 locked=["index.html","**/index.html"] if locked else [],
+                 implementation_directive=t.get("directive"))
+    selection=Selection.model_validate_json(d.generate(writer,SELECT+
+        " Select the source needed to implement the repair. The current tree already contains the prior pending edits. Do not select only the files changed before.",
+        payload,"ws_read"))
+    previous={r.path:r for r in selection.reads}
+    ordered=providers.required_reads(tree["paths"],t["task"],t["check"],previous)
+    reads=excerpts(stage,Selection(reads=[previous.get(path,Read(path=path)) for path in ordered]),tree["paths"])
+    progress("Repair · read "+", ".join(r["path"] for r in reads),writer.model,"Developer")
+    payload.pop("tree")
+    payload["snippets"]=numbered_reads(stage,reads)
+    payload["feedback"]=["Keep the prior passing behavior and changes. Make a focused repair on this current candidate. Do not change tests or managed memory. The entire result will be independently checked."]
+    instruction=RANGES
+    if payload["snippets"]:
+        payload["whole_allowed_only"]=whole_paths(payload["snippets"])
+        patch=range_request(stage,writer,instruction,payload,progress)
+        outputs,diff=line_patch(stage,payload["snippets"],patch,locked)
+    else:
+        payload["snippets"]=reads
+        patch=Patch.model_validate_json(d.generate(writer,WRITE+CONTEXT_RULE,payload,"ws_edit"))
+        outputs,diff=edit_files(stage,reads,patch,locked)
+    return reads,outputs,diff
+
+
 def entry_point(root):
     return next((x for x in ("index.html","src/index.html","public/index.html","dist/index.html")
                  if (root/x).is_file()),None)
@@ -530,6 +564,7 @@ def run(key,b,attempt):
 def _pass(key,b,attempt,state):
     import developer as d
     import implementation_rules as rules
+    import inherited_qa
     resume=state is not None
     if not resume:state=dict(**b.model_dump(),started=int(time.time()),passed=False,log=[],reviews=[],
                events=[],completed=[],commits=[],issues=[])
@@ -563,6 +598,8 @@ def _pass(key,b,attempt,state):
         import automatic_qa as auto
         import ticket_qa as tq
         import adaptive,qa_guard,specialists,evolution,experiments,review_guard
+        approval=state.get("_accept_pending")
+        if approval:prevent_retry=True
         elapsed=0
         if recovered:
             elapsed,repairs=checkpoint.resume(state,head,b.repairs)
@@ -696,7 +733,7 @@ def _pass(key,b,attempt,state):
                 state["completed"].append(t["task"])
                 progress("Saved read-only stage")
                 continue
-            feedback=[]
+            feedback=recovery.resume_feedback(state,number)
             delegate=b.autonomy and b.delegation
             next_actor=None
             declined=False
@@ -711,13 +748,20 @@ def _pass(key,b,attempt,state):
             while True:
                 actor=t["owner"] if replay else models[min((t["tries"]//2),len(models)-1)]
                 restoring="candidate" in state.get("workspace_checkpoint",{})
+                intent=providers.pending(state,t) if restoring and b.autonomy else None
+                editing=bool(intent)
+                if approval and (not restoring or editing or suite is None or number!=len(tickets)):
+                    raise tq.Blocked("Approval cancelled: checkpoint is no longer ready")
                 fresh=not replay and not restoring
                 eligible=delegation.available(b,state,qa_guard.available(state,pool))
+                import model_rescue
+                if editing or not eligible or (t.get("loop_next") and t["loop_next"] not in eligible):
+                    eligible=model_rescue.developers(b,state,eligible)
                 if fresh and not eligible:
                     prevent_retry=True
                     raise InterruptedError("No eligible developer. Check provider cooldowns, budget and empty responses.")
                 state["specialty"]="Repair" if t.get("total_tries",0) else "Debugging" if t["kind"]=="FIX" else "Coding"
-                if b.smart_route and fresh:
+                if b.smart_route and fresh and all(m in pool for m in eligible):
                     if used.issuperset(eligible):used.clear()
                     actor=adaptive.choose(state,eligible,past,speed,used)
                     if next_actor in eligible and (next_actor not in used or len(eligible)<len(pool)):actor=next_actor
@@ -727,14 +771,17 @@ def _pass(key,b,attempt,state):
                     used.add(actor)
                 else:
                     actor=next_actor or actor
-                if fresh and actor in pool and actor not in eligible:actor=eligible[0]
+                if fresh and actor not in eligible:actor=eligible[0]
                 forced=t.get("loop_next")
                 if forced in eligible and not restoring:
                     actor=forced
                     used.add(actor)
-                    state["log"].append("Loop guard · selected "+actor)
+                    state["log"].append("Recovery · selected "+actor)
                 if restoring:
-                    actor=t["owner"] if t["owner"] in pool else b.model
+                    actor=t["owner"] if t["owner"] in pool or t["owner"] in model_rescue.catalog(b,state) else b.model
+                    if editing:
+                        if not eligible:raise InterruptedError("No available developer for pending repair")
+                        actor=intent["model"] if intent["model"] in eligible else eligible[0]
                 next_actor=None
                 writer=b.model_copy(update={"model":actor,"_think_slot":d.slot("Developer",actor,b)})
                 repair=t.get("total_tries",0)>0
@@ -747,14 +794,18 @@ def _pass(key,b,attempt,state):
                     state["log"].append(f"Developer · {actor} · {mode} · "+("repair" if repair else "first pass"))
                 trial_seconds=None
                 comparing=False
-                counters={m:adaptive.meter(state,m) for m in pool}
+                counters={m:adaptive.meter(state,m) for m in dict.fromkeys([*pool,actor])}
                 metrics=None
                 area=None
                 started_write=time.monotonic()
+                state.pop("last_write_model",None)
                 elapsed_write=None
                 qa_only=False
                 score_failure=True
-                if not restoring:
+                if editing:
+                    t["tries"]+=1
+                    t["total_tries"]=t.get("total_tries",0)+1
+                elif not restoring:
                     t.update(owner=actor,tries=t["tries"]+1,total_tries=t.get("total_tries",0)+1)
                 progress("Reading workspace tree",actor,"Developer")
                 with tempfile.TemporaryDirectory(dir=ws.ROOT,prefix=".stage-") as tmp:
@@ -815,6 +866,27 @@ def _pass(key,b,attempt,state):
                             import sys
                             progress("Restoring pending edits · rechecking from accepted commit")
                             reads,patch,snippets,outputs,diff=checkpoint.rebuild(state,stage,sys.modules[__name__],b.lock_html)
+                            if editing:
+                                # Keep the last valid checkpoint until all newly generated edits
+                                # have been validated and composed against the accepted base.
+                                progress("Repairing current candidate",actor,"Developer")
+                                old_paths=set(outputs)
+                                reads,changed,delta=revise_candidate(stage,writer,intent,t,progress,b.lock_html)
+                                files,diff=checkpoint.overlay(root,stage,old_paths|set(changed),sys.modules[__name__],b.lock_html)
+                                outputs={p:ws.target(stage,p).read_bytes().decode("utf-8") for p in files}
+                                if {auto.PLAN,auto.REPORT,"LESSONS.md"}.intersection(changed) or (managed and managed.name in changed):
+                                    raise ValueError("Repair attempted a managed file")
+                                actor=state.pop("last_write_model",actor)
+                                t["owner"]=actor
+                                checkpoint.save_overlay(state,head,number,t,actor,files,diff)
+                                t.pop("repair_pending",None)
+                                if t.get("invalid_browser"):t.pop("qa_plan_attempted",None)
+                                t.pop("qa_strategy",None)
+                                t.pop("final_recheck",None)
+                                previous_comparison=None
+                                patch=None
+                                snippets=reads
+                                state["log"].append("Repair · accumulated "+str(len(outputs))+" changed files · full checks follow")
                         elif replay:
                             reads,patch,snippets=replay
                             replay=None
@@ -877,10 +949,13 @@ def _pass(key,b,attempt,state):
                                 patch=Patch.model_validate_json(d.generate(writer,WRITE+CONTEXT_RULE,payload,"ws_edit"))
                                 outputs,diff=edit_files(stage,reads,patch,b.lock_html)
                             snippets=payload["snippets"]
-                        elapsed_write=trial_seconds if trial_seconds is not None else time.monotonic()-started_write
-                        if restoring and actor!=t["owner"]:
+                        if fresh and not comparing and state.get("last_write_model"):
+                            actor=state.pop("last_write_model")
                             t["owner"]=actor
-                        checkpoint.save(state,head,number,t,actor,patch,reads,isinstance(patch,RangePatch),diff)
+                        elapsed_write=trial_seconds if trial_seconds is not None else time.monotonic()-started_write
+                        if patch is not None and not approval:
+                            if restoring and actor!=t["owner"]:t["owner"]=actor
+                            checkpoint.save(state,head,number,t,actor,patch,reads,isinstance(patch,RangePatch),diff)
                         if t.get("qa_strategy",{}).get("candidate")!=checkpoint.digest(diff):
                             t.pop("qa_strategy",None)
                         if restoring and b.autonomy and state.get("manual_history") and t.get("qa_decisions"):
@@ -890,8 +965,8 @@ def _pass(key,b,attempt,state):
                                 t.pop("qa_strategy",None)
                         if restoring and b.autonomy and not t.get("qa_strategy") and state.get("manual_history"):
                             visual_qa.resume_observation(state,t)
-                        if restoring and b.autonomy and b.manager and suite is not None:
-                            tq.resume_dispute(state,t,suite,previous_comparison)
+                        if not approval and restoring and b.autonomy and b.manager and suite is not None:
+                            tq.repair_transport(b,state,t,suite)
                         progress("Checking candidate")
                         metrics=adaptive.delta(state,actor,counters.get(actor,{}))
                         if trial_seconds is not None and len({v["model"] for v in state["experiments"][-1]["variants"]})==1:
@@ -933,6 +1008,23 @@ def _pass(key,b,attempt,state):
                         created=creation_paths(t,stage)
                         report={}
                         verified=structure_check(t,stage,outputs)
+                        if approval:
+                            if not entry or not last or not suite or not state.get("worker_suite_ready"):
+                                raise tq.Blocked("Approval cancelled: missing web checks")
+                            progress("Operator acceptance · verifying unchanged candidate and baseline")
+                            bundle=web_bundle(stage)
+                            bundle.pop(auto.PLAN,None)
+                            tq.validate(state,suite,bundle,entry)
+                            prior=comparison.prepare(suite)
+                            report=auto.run_browser(bundle,b.game,entry,suite,progress)
+                            comparison.compare(state,t,suite,report,prior)
+                            auto.results(state,report)
+                            inherited_qa.verify(state,approval,report,prior)
+                            auto.save(stage,state)
+                            ws.tree(stage)
+                            outputs.update({auto.PLAN:"",auto.REPORT:""})
+                            qa+=" · operator acceptance with warnings · see QA report"
+                            raise inherited_qa.Accepted()
                         if entry and verified and number<len(tickets) and not scoped:
                             qa+=" · Chromium deferred for scaffold"
                         elif entry:
@@ -964,11 +1056,6 @@ def _pass(key,b,attempt,state):
                                 report=auto.run_browser(bundle,b.game,entry,suite if last else None,progress)
                             if suite is not None and last:
                                 report=qa_pipeline.heal(b,state,suite,report,bundle,entry,progress)
-                                rows=report.get("qa_results") or []
-                                if b.autonomy and suite and not report["issues"] and not any(qa_guard.invalid(x) or x.get("status")=="FAIL" for x in rows) and (
-                                        len(rows)<len(suite) or any(x.get("status")=="UNVERIFIED" for x in rows)):
-                                    progress("QA · repeating incomplete checks on fresh pages")
-                                    report=auto.run_browser(bundle,b.game,entry,suite,progress)
                                 recheck_start=len(state.get("qa_rechecks",[]))
                                 specialists.confirm(b,state,suite,report,bundle,entry,progress)
                                 rechecks=state.get("qa_rechecks",[])[recheck_start:]
@@ -977,8 +1064,25 @@ def _pass(key,b,attempt,state):
                                 qa_errors=auto.results(state,report)
                                 tq.validate(state,suite,bundle,entry)
                                 try:
-                                    tq.classify(b,state,t,suite,report,progress,True)
-                                except tq.Blocked:
+                                    tq.classify(b,state,t,suite,report,progress,True,source=tq.current_handlers(bundle))
+                                except tq.Blocked as blocked:
+                                    old=inherited_qa.inherited(state)
+                                    if (b.autonomy and old and repairs and providers.digest_of(state)
+                                            and str(blocked).startswith("QA · browser test requires review")):
+                                        signature=qa_baseline.fingerprint([head,old])
+                                        history=t.setdefault("inherited_attempts",[])
+                                        if signature not in history:
+                                            note=inherited_qa.probe(state,bundle,entry,b.game,progress)
+                                            history.append(signature)
+                                            state["log"].append("QA · earlier ticket evidence reviewed · "+note)
+                                            if any(r.get("confirmed") and r.get("name") in old and old[r["name"]][0]=="FAIL" for r in rechecks):
+                                                reason="Earlier ticket. Preserve all tests. Do not remove repeated elements to satisfy an ambiguous selector. "+note+" "+str(old)
+                                                plan=providers.intent(b,state,t,actor,eligible,reason,"inherited",progress,
+                                                    repairs,diff,reads,outputs,report,stage,manifest["paths"])
+                                                if plan:
+                                                    repairs-=1
+                                                    replay=None
+                                                    continue
                                     if b.verbose:state["pending_qa_diff"]=diff
                                     raise
                                 errors.extend(qa_errors)
@@ -998,9 +1102,7 @@ def _pass(key,b,attempt,state):
                                     if not errors:
                                         visual_qa.require_observation(state)
                                         weak=visual_qa.audit_after_frames(b,state,progress)
-                                        if weak:
-                                            prevent_retry=True
-                                            raise InterruptedError("QA coverage incomplete. Developer score unchanged. "+" | ".join(weak)[:400])
+                                        tq.coverage_gap(state,t,suite,state["qa_results"],weak)
                                 view["unverified"]=state.get("qa_skipped",[])
                                 qa+=f" · QA {sum(x['status']=='PASS' for x in state['qa_results'])}/{len(suite)} passed, {len(view['unverified'])} skipped"
                                 if not errors and state.get("visual_original") and any(auto.visual_target(x,state) for x in view["unverified"]):
@@ -1053,8 +1155,9 @@ def _pass(key,b,attempt,state):
                                 state["log"].append("Scaffold accepted by filesystem checks")
                         elif b.manager:
                             progress("Checking stage acceptance",b.manager,"Manager")
-                            payload=dict(ticket=t,candidate=view,instructions=CONTEXT_RULE+" Do not block on optional optimizations or hypothetical inputs outside the brief.",candidate_diff=diff,checks_passed=not errors,review_summary=verdict.summary if b.reviewer else None,
-                                         verified=qa,blockers=errors,other_developer=None)
+                            payload=farm_team.acceptance_payload(
+                                b,state,t,view,diff,qa,errors,verdict.summary if b.reviewer else None,
+                                CONTEXT_RULE+" Do not block on optional optimizations or hypothetical inputs outside the brief.")
                             decision=d.dispatch(b,payload,"assess")
                             manager=decision.model_dump()
                             block=rules.assess(t,decision,evidence_files,errors,workspace_diff=diff)
@@ -1077,12 +1180,31 @@ def _pass(key,b,attempt,state):
                             tq.block(state,"no ticket scenario or independent review available")
                         if last and b.diagnostician and not errors:
                             try:
-                                verdict=auto.final(b,state,stage,view,progress)
+                                if (entry and suite is not None and b.visual_qa and b.automatic_qa
+                                        and not b.game and any(word in b.prompt.lower() for word in
+                                            ("mobile","responsive","smartphone","telefon","mobiln","responsyw"))):
+                                    view["responsive"]=visual_qa.responsive_review(b,bundle,entry,progress)
+                                    state["responsive_review"]=view["responsive"]
+                                final_cfg=b
+                                independent=t.get("final_recheck",{})
+                                if (independent.get("candidate")==checkpoint.digest(diff) and
+                                        independent.get("model") in delegation.available(b,state,[b.reviewer,b.qa_model,b.manager_backup])):
+                                    final_cfg=b.model_copy(update={"diagnostician":independent["model"]})
+                                    view["prior_final"]=independent.get("previous")
+                                t.pop("final_recheck",None)
+                                verdict=auto.final(final_cfg,state,stage,view,progress)
                             except ValueError as exc:
                                 raise InterruptedError("Final review incomplete: "+str(exc)[:240])
                             if verdict.decision=="unsure":
+                                plan=providers.intent(b,state,t,actor,eligible,verdict.reason,"final_uncertain",
+                                    progress,repairs,diff,reads,outputs,report,stage,manifest["paths"],
+                                    final_actor=final_cfg.diagnostician)
+                                if plan:
+                                    repairs-=1
+                                    replay=None
+                                    continue
                                 prevent_retry=True
-                                raise InterruptedError("Final review: "+verdict.reason)
+                                raise InterruptedError("Final review needs operator review · pending candidate retained: "+verdict.reason)
                             if verdict.decision=="repair":
                                 errors.append("Final review: "+verdict.reason)
                         if errors:
@@ -1097,7 +1219,19 @@ def _pass(key,b,attempt,state):
                             auto.save(stage,state)
                             ws.tree(stage)
                             outputs.update({auto.PLAN:"",auto.REPORT:""})
+                    except inherited_qa.Accepted:
+                        state["log"].append("QA · accepted by operator with warnings")
                     except external_models.ProviderFailure as exc:
+                        if editing and providers.pending(state,t):
+                            delegation.suspend(state,exc)
+                            t.pop("repair_pending",None)
+                            plan=providers.intent(b,state,t,actor,eligible,str(exc),"provider",progress,
+                                repairs,diff,reads,outputs,report,stage,manifest["paths"])
+                            if plan:
+                                repairs-=1
+                                replay=None
+                                continue
+                            raise InterruptedError("Repair provider unavailable · pending candidate retained")
                         next_actor=farm_team.writer_handoff(b,state,pool,actor,exc,fresh,
                             elapsed_write is not None,comparing,limit_switches)
                         limit_switches+=1
@@ -1105,6 +1239,14 @@ def _pass(key,b,attempt,state):
                         t["total_tries"]-=1
                         continue
                     except tq.RetryQA as exc:
+                        if b.autonomy and isinstance(exc,tq.DisputedTest):
+                            plan=providers.intent(b,state,t,actor,eligible,str(exc),"dispute",progress,
+                                repairs,diff,reads,outputs,report,stage,manifest["paths"],exc.cases)
+                            if plan:
+                                repairs-=1
+                                replay=None
+                                continue
+                            raise
                         if not recovery.qa_decision(b,state,t,number,exc,progress,repairs,diff,reads,outputs):
                             raise
                         repairs-=1
@@ -1114,6 +1256,25 @@ def _pass(key,b,attempt,state):
                         farm_team.journal(b,state,t,"QA strategy",str(t.get("qa_strategy",{}).get("reason","")))
                         continue
                     except (ValueError,SyntaxError,IsADirectoryError,FileExistsError,NotADirectoryError) as exc:
+                        if approval:raise tq.Blocked("Approval cancelled: "+str(exc)[:240]) from exc
+                        if (b.autonomy and providers.digest_of(state) and (elapsed_write is not None or editing)
+                                and (editing or not ({auto.PLAN,auto.REPORT,"LESSONS.md"} & set(outputs))
+                                     and not (managed and managed.name in outputs))):
+                            # A malformed incremental edit cannot replace the last valid snapshot.
+                            # Record its outcome, then ask for a different action under the same budget.
+                            if editing and providers.pending(state,t):
+                                t.pop("repair_pending",None)
+                                state["log"].append("Repair edit rejected · previous candidate retained · "+recovery.clean(exc)[:180])
+                                kind="edit_validation"
+                                diff=diff if diff else str(intent.get("evidence",{}))[:1800]
+                            else:kind="product"
+                            plan=providers.intent(b,state,t,actor,eligible,str(exc),kind,progress,
+                                repairs,diff,reads,outputs,report,stage,manifest["paths"])
+                            if plan:
+                                repairs-=1
+                                replay=None
+                                continue
+                            raise InterruptedError("Recovery awaiting review · pending candidate retained · "+recovery.clean(exc)[:300])
                         checkpoint.discard(state)
                         if elapsed_write is None and fresh and str(exc).startswith("Empty model response from "+actor+" during ws_"):
                             remaining=qa_guard.empty(state,actor,pool)
@@ -1132,7 +1293,7 @@ def _pass(key,b,attempt,state):
                             fallback=False
                             replay=None
                             state["log"].append("Numbered edit rejected · refresh reads and use exact search")
-                            if count>=2:
+                            if count>=2 and not (b.autonomy and b.manager and repairs):
                                 prevent_retry=True
                                 raise InterruptedError("Repeated invalid line ranges. Edits discarded. "+reason[:260])
                         category=evolution.pattern(reason)
@@ -1152,23 +1313,36 @@ def _pass(key,b,attempt,state):
                         g=t["loop_guard"]
                         if g["improved"]:state["log"].append("Loop guard · QA improved, streak reset")
                         cycle=action if action in ("ABAB","REPLAN") else ""
+                        supervised=bool(b.autonomy and b.manager and repairs and (action or count>=2))
                         if action:
                             replay=None
                             state["log"].append(f"Loop guard · {action} · T{number} · {g['stalled']} attempts · {g['repeat']} matching errors")
-                            if action=="SWITCH" and repairs:
+                            if action=="SWITCH" and repairs and not supervised:
                                 alt=guard.switch(actor,eligible,g["history"])
                                 if alt:t["loop_next"]=alt
                                 else:state["log"].append("Loop guard · no alternate available, changing approach")
-                            if action in ("STRATEGY","SWITCH") and not count:
+                            if action in ("STRATEGY","SWITCH") and not count and not supervised:
                                 fallback=not fallback
                                 feedback.append("Change approach. Check the rejected attempts and address their root cause.")
                         if cycle:
                             reason="Loop guard "+cycle+" · "+reason
-                        replan=bool(cycle and repairs and b.autonomy and not t.get("cycle_replan"))
+                        owner=None
+                        replan=bool(not supervised and cycle and repairs and b.autonomy and not t.get("cycle_replan"))
+                        if supervised:
+                            import foreman_control
+                            resolution=foreman_control.product_recover(b,state,t,head,actor,model_rescue.developers(b,state,eligible),reason,progress,repairs,diff,reads)
+                            if not resolution:
+                                prevent_retry=True
+                                raise InterruptedError("Foreman recovery stalled. "+reason[:260])
+                            next_actor,strategy=resolution
+                            t["loop_next"]=next_actor
+                            feedback.append(strategy)
+                            replay=None
+                            cycle=""
                         if replan:
                             t["cycle_replan"]=cycle
                             feedback.append("Use the diagnosed strategy to replace the stalled plan, preserving all acceptance criteria.")
-                        if b.autonomy:
+                        if b.autonomy and not supervised:
                             recovery.diagnose(b,state,t,number,actor,exc,progress,dict(qa_only=qa_only,report=report,outputs=outputs,
                                 diff=diff,reads=reads,manager=manager,proposal=patch.model_dump() if patch and not diff else None),bool(repairs and (not cycle or replan)))
                             owner=(state["incidents"][-1].get("advice") or {}).get("owner")
@@ -1214,10 +1388,14 @@ def _pass(key,b,attempt,state):
                             raise InterruptedError(reason)
                         repairs-=1
                         continue
-                    if b.autonomy and t.get("recovery") and not state.get("qa_skipped") and recovery.learn(stage,state,t,qa):
+                    if not approval and state.get("reviews") and state["reviews"][-1].get("step")==number:
+                        review=state["reviews"][-1]
+                        if not review.get("defects"):
+                            state.setdefault("review_notes",[]).extend(review.get("suggestions") or [])
+                    if not approval and b.autonomy and t.get("recovery") and not state.get("qa_skipped") and recovery.learn(stage,state,t,qa):
                         ws.tree(stage)
                         outputs["LESSONS.md"]=""
-                    memory_name=project_memory.update(stage,state,t,outputs,entry,(manager or {}).get("reason",""))
+                    memory_name=None if approval else project_memory.update(stage,state,t,outputs,entry,(manager or {}).get("reason",""))
                     if memory_name:
                         outputs[memory_name]=""
                         state["log"].append("Updated project memory · "+memory_name)
@@ -1231,17 +1409,21 @@ def _pass(key,b,attempt,state):
                         t.update(status="done",commit=head,paths=[path for path in outputs if path!=memory_name],memory_file=memory_name)
                         state.update(image=report.get("image",""),after=report.get("after",""))
                         checkpoint.discard(state)
+                        state.pop("_accept_pending",None)
                         state["workspace_head"]=head
                         checkpoint.stamp(state,head,round(time.monotonic()-start,1),repairs,"Committed")
                         if t.get("visual_results") and all(r.get("status")=="PASS" for r in t["visual_results"]):
                             recovery.qa_notes(b,t,"previously verified")
                         state["commits"].append(dict(id=head,paths=list(outputs),checks=qa))
                         state["completed"].append(t["task"])
-                        if b.specialize and t.get("failure_category"):
+                        if b.autonomy and not approval:
+                            import foreman_control
+                            foreman_control.accepted(b,state,t)
+                        if not approval and b.specialize and t.get("failure_category"):
                             patterns=state.setdefault("repair_patterns",{})
                             category=t["failure_category"]
                             patterns[category]=patterns.get(category,0)+1
-                        if fresh:
+                        if fresh or editing:
                             adaptive.record(state,pool,past,speed,actor,elapsed_write,True,number,mode,metrics,not repair,area)
                         if trial_seconds is not None:
                             state["experiments"][-1]["accepted_commit"]=head
@@ -1249,7 +1431,7 @@ def _pass(key,b,attempt,state):
                         farm_team.journal(b,state,t,"committed",qa)
                         db.execute(j.tasks.update().where(j.c.id==key).values(result=state))
                     break
-        state.update(passed=True,seconds=round(time.monotonic()-start,1))
+        state.update(passed=not bool(state.get("operator_acceptance")),seconds=round(time.monotonic()-start,1))
         checkpoint.stamp(state,head,state["seconds"],repairs,"Done")
         state.pop("activity",None)
         return dict(status="done",result=state,error=None),False

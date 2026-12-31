@@ -167,7 +167,42 @@ def audit(b,state,progress):
             dict(brief=b.prompt,cases=cases),state["log"])
         for (_,row),check in zip(group,result.checks):
             if not check.proven:
-                row.update(status="UNVERIFIED",detail=check.reason)
+                row.update(browser_status=row["status"],browser_detail=row.get("detail",""),
+                           status="UNVERIFIED",failure_kind="coverage",detail=check.reason)
                 issues.append("UNVERIFIED "+row["name"]+": "+check.reason)
+    state["log"].extend(issues)
+    return issues
+
+
+def audit_combined(b,state,ticket,browser_checks,pairs,findings,progress):
+    """One full criterion verdict, using current independent observations only."""
+    from recovery import scrub
+    slot="qa_model" if b.qa_model else "manager" if b.manager else "model"
+    actor=getattr(b,slot)
+    progress("QA · auditing combined browser and visual evidence",actor,"QA")
+    cfg=b.model_copy(update={"model":actor,"_think_slot":slot})
+    visual=[dict(name=r["name"],status=r["status"],observation=r.get("observation"),
+                 frames=r.get("frames",[]),covers_target=r.get("covers_target"),
+                 evidence=r.get("evidence","")[:1600]) for r in findings]
+    # The independent reviewer gets only text evidence, never screenshot bytes.
+    packet=dict(brief=b.prompt,cases=[dict(task=ticket["task"],acceptance=ticket["check"],
+                         browser_checks=browser_checks,visual_findings=visual)])
+    result=coverage(cfg,
+        "Evaluate the ENTIRE ticket acceptance using the union of current passed browser assertions "
+        "and verified rendered appearance findings. The browser need not prove appearance alone, "
+        "and frames need not prove hidden state. Use actual trace values, not the test name. "
+        "Never infer internal data, source properties, accessibility semantics or functionality from images. "
+        "Require evidence for every material criterion, not merely two PASS labels. "
+        "Return proven=false for missing or contradictory proof and name the missing observation.",
+        scrub(packet),state["log"])
+    decision=result.checks[0]
+    if decision.proven:
+        state["log"].append("QA · combined evidence accepted · "+ticket["task"][:160])
+        return []
+    issues=[]
+    for _,row in pairs:
+        row.update(browser_status=row["status"],browser_detail=row.get("detail",""),
+                   status="UNVERIFIED",failure_kind="coverage",detail=decision.reason)
+        issues.append("UNVERIFIED "+row["name"]+": "+decision.reason)
     state["log"].extend(issues)
     return issues

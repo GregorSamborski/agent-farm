@@ -173,6 +173,43 @@ def mount(app):
             raise
         return {"id": key}
 
+    @app.delete("/workspaces/{key}")
+    def delete_workspace(key: uuid.UUID, confirm: str):
+        import workspace_queue as queue
+        key = str(key)
+        if confirm != key[:8]:
+            raise HTTPException(422, "Confirm the workspace ID")
+        moved = []
+        trash = None
+        try:
+            with j.engine.begin() as db:
+                queue.lock(db, key)
+                q = queue.read(db, key)
+                if queue.active(db, key) or q["items"] or q["active"]:
+                    raise HTTPException(409, "Finish active builds and clear the follow-up queue first.")
+                root = ROOT / key
+                history = Repo(root).path
+                if root.is_symlink() or not root.is_dir() or not history.is_dir():
+                    raise HTTPException(409, "Workspace or history unavailable")
+                trash = Path(tempfile.mkdtemp(prefix=".deleting-", dir=ROOT))
+                for path in (root, history):
+                    dest = trash / path.name
+                    path.rename(dest)
+                    moved.append((path, dest))
+                db.execute(queue.table.delete().where(queue.table.c.workspace == key))
+                db.execute(spaces.delete().where(spaces.c.id == key))
+        except Exception:
+            for path, dest in reversed(moved):
+                dest.rename(path)
+            if trash is not None:
+                trash.rmdir()
+            raise
+        try:
+            shutil.rmtree(trash)
+        except OSError:
+            return dict(removed=key, warning="Workspace removed. Manual cleanup needed for " + trash.name)
+        return dict(removed=key)
+
     @app.get("/workspaces/{key}")
     def browse(key: str):
         with j.engine.begin() as db:

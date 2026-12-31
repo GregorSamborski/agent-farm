@@ -2,17 +2,7 @@
 import base64
 import automatic_qa as qa
 
-def timed_out(row):
-    last=(row.get("trace") or [{}])[-1]
-    msg=row.get("detail","").lower()
-    return (row.get("status")=="UNVERIFIED" and "timeout" in msg and
-            any("locator."+op+":" in msg and last.get("action",op)==("select" if op=="select_option" else op)
-                for op in ("click","hover","fill","select_option")))
-
-def invalid(row):
-    if row.get("status")!="UNVERIFIED":return False
-    msg=row.get("detail","").lower()
-    return timed_out(row) or "strict mode violation" in msg or ("locator.fill" in msg and "element is not an" in msg)
+from qa_decision import interaction_timeout as timed_out, repairable as invalid
 
 def safe(old,new,row):
     if old["name"]!=new["name"]:return False

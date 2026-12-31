@@ -177,6 +177,7 @@ class Brief(BaseModel):
     audit: bool = False
     delegation: bool = False
     autonomy: bool = False
+    rescue_pool: Literal["team","local","all"] = "team"
     output_tokens: int = Field(default=0,ge=0,le=16384)
     context_tokens: Literal[8192,16384,32768,65536,131072] = 16384
     model_timeout: int = Field(default=600,ge=30,le=3600)
@@ -1315,7 +1316,8 @@ def build(key,text,attempt):
         farm_memory.current.set(notes)
         if brief.get("workspace"):
             import workspace_build
-            outcome=workspace_build.run(key,Brief.model_validate_json(text),attempt)
+            import model_rescue
+            outcome=model_rescue.finish(workspace_build.run(key,Brief.model_validate_json(text),attempt))
         else:
             outcome=build_configured(key,text,attempt)
         farm_memory.finish(project,key,attempt,brief,outcome)
@@ -2295,7 +2297,7 @@ def mount(app):
         return enqueue_project(b)
 
     @app.post("/projects/{source}/workspace-continue",status_code=202)
-    def continue_workspace(source:str,mode:Literal["resume","retry"],roles:dict[str,str]):
+    def continue_workspace(source:str,mode:Literal["resume","retry","accept"],roles:dict[str,str]):
         import logging,traceback,secrets
         try:
             return resume_saved(source,mode,roles.copy())
@@ -2316,7 +2318,10 @@ def mount(app):
                            c.status.in_(["paused","failed"]))).first()
         if not row or not row.result:
             raise HTTPException(409,"No paused workspace build found.")
+        if mode=="accept" and roles:
+            raise HTTPException(422,"Accept only the existing checkpoint without changing settings.")
         chains=roles.pop("fallbacks",None)
+        rescue=roles.pop("rescue_pool",None)
         operator_qa=roles.pop("operator_qa","").strip()
         qa_round=roles.pop("new_qa_round","")
         if qa_round not in ("","1"):
@@ -2332,10 +2337,11 @@ def mount(app):
             raise HTTPException(409,"Incompatible saved build settings: "+", ".join(fields)) from None
         if not original.workspace or set(roles)-set(cp.ROLES)-{"manager_backup","vision_model"}:
             raise HTTPException(422,"Only workspace model assignments can change.")
-        if any(role not in ("manager_backup","vision_model") and not name and getattr(original,role) for role,name in roles.items()):
+        if any(role not in ("manager_backup","vision_model","alternate","third") and not name and getattr(original,role) for role,name in roles.items()):
             raise HTTPException(422,"Choose a replacement for every assigned role.")
         data=original.model_dump()
         data.update(roles)
+        if rescue is not None:data["rescue_pool"]=rescue
         if chains is not None:
             try:data["fallbacks"]=json.loads(chains)
             except ValueError:raise HTTPException(422,"Invalid fallback list")
@@ -2433,7 +2439,14 @@ def mount(app):
                                 c.status.in_(["paused","failed"])).with_for_update())
                 if not saved:
                     raise HTTPException(409,"Source is no longer paused.")
-                values["result"]=cp.fork(saved,b,source,mode)
+                child=values["result"]=cp.fork(saved,b,source,"resume" if mode=="accept" else mode)
+                child.pop("_accept_pending",None)
+                if mode=="accept":
+                    import inherited_qa
+                    approval=inherited_qa.approval(saved)
+                    if not approval:raise HTTPException(409,"Cannot accept changed, new or unverified current-stage failures.")
+                    child["_accept_pending"]=dict(approval,source=source)
+                    child["manual_history"][-1]["mode"]="accept"
                 if saved.get("vision_model","") != b.vision_model:
                     child=values["result"]
                     active=next(t for t in child["tickets"] if t["status"]!="done")
@@ -2534,7 +2547,7 @@ def mount(app):
             return {"deleted":len(ids),"projects":len({r["root"] for r in rows})}
 
     @app.get("/projects/{key}/log")
-    def log(key: str):
+    def log(key: str, compact: bool=False):
         with j.engine.connect() as db:
             row = (
                 db.execute(
@@ -2553,9 +2566,13 @@ def mount(app):
             for k, v in (row["result"] or {}).items()
             if k not in ("image", "after", "pending", "files", "draft", "diff", "checked_candidate", "snapshots")
         }
+        if compact:
+            import inherited_qa
+            info["result"]=inherited_qa.compact(info["result"])
         slug=re.sub("[^a-zA-Z0-9_-]+","-",info["result"].get("name") or "project").strip("-")[:50] or "project"
+        if compact:slug+="-short"
         return Response(
-            json.dumps(info, ensure_ascii=False, indent=2),
+            json.dumps(info, ensure_ascii=False, indent=None if compact else 2),
             media_type="application/json",
             headers={"Content-Disposition": f'attachment; filename="{slug}-{key[:8]}-{row["status"]}.json"'},
         )

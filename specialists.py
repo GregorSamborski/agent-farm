@@ -51,5 +51,6 @@ def confirm(b,state,suite,report,bundle,entry,progress):
         state.setdefault("qa_rechecks",[]).append(dict(name=suite[i]["name"],confirmed=confirmed,
             first=row.get("detail","")[:300],second=check.get("detail","")[:300]))
         if not confirmed:
-            row.update(status="UNVERIFIED",detail="Failure not reproduced consistently. "+row.get("detail","")[:180])
+            row.update(status="UNVERIFIED",failure_kind="inconsistent",
+                       detail="Failure not reproduced consistently. "+row.get("detail","")[:180])
         state["log"].append(("QA reproduced · " if confirmed else "QA inconsistent · ")+suite[i]["name"])

@@ -8,7 +8,7 @@ from statistics import median
 
 import sqlalchemy as sa
 
-VERSION = "0.30.7"
+VERSION = "0.32.3"
 _active = None
 
 

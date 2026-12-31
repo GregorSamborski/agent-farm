@@ -6,7 +6,7 @@ header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1{margin-rig
 section,aside{background:#192329;padding:16px;border-radius:14px;min-width:0}
 button,a,select,textarea,input{font:inherit;background:#10171b;color:inherit;border:1px solid #385159;border-radius:7px;padding:10px;text-decoration:none;max-width:100%}
 button,a{cursor:pointer}button:hover,a:hover,.current{border-color:#86edbe;color:#86edbe}
-#save{background:#86edbe;color:#10251c;font-weight:bold}#remove{color:#ffac97;margin-left:auto}
+#save{background:#86edbe;color:#10251c;font-weight:bold}#deleteWorkspace{color:#ffac97;border-color:#934c45}#remove{color:#ffac97;margin-left:auto}
 textarea{width:100%;height:57vh;font:15px/1.6 monospace;margin:12px 0;tab-size:4}
 #files{max-height:62vh;overflow:auto}#files button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin-top:5px}
 p,small{color:#abc0c8}#msg{color:#ffbfa2;min-height:20px}input{flex:1}
@@ -22,7 +22,7 @@ p,small{color:#abc0c8}#msg{color:#ffbfa2;min-height:20px}input{flex:1}
 #code{background:#0d1218;font:14px/1.65 ui-monospace,monospace}
 
 </style>
-<header><a href="/developer">Developer</a><h1>Workspaces</h1><select id="list" aria-label="Workspace"></select><button id="create">+ Workspace</button></header>
+<header><a href="/developer">Developer</a><h1>Workspaces</h1><select id="list" aria-label="Workspace"></select><button id="create">+ Workspace</button><button id="deleteWorkspace" hidden>Delete workspace</button></header>
 <nav id="jump" hidden><button id="openEditor">Files</button><button id="openGit">Git &amp; history</button><span id="gitSummary"></span></nav>
 <p id="info">Independent working copies. Changes do not update Developer history or run tests.</p>
 <button hidden id="copy">Copy selected Developer project</button>
@@ -32,7 +32,7 @@ p,small{color:#abc0c8}#msg{color:#ffbfa2;min-height:20px}input{flex:1}
 <p id="usage"></p><div id="files"></div></aside>
 <section><nav><input id="path" placeholder="src/main.py" aria-label="Relative path"><button id="save">Save</button></nav>
 <textarea id="code" aria-label="File content" spellcheck=false wrap=off></textarea>
-<nav><small id="status"></small><button id="remove">Delete</button></nav></section></main>
+<nav><small id="status"></small><button id="remove">Delete file / folder</button></nav></section></main>
 <section id="gitPanel" hidden style="margin-top:16px">
 <nav><strong>Local Git</strong><small id="branches"></small><button id="reloadGit">Refresh</button></nav>
 <p>All saved files, including ignored files, are versioned locally. Empty folders are not tracked.</p>
@@ -146,9 +146,23 @@ async function init(id){
  const all=await request('/workspaces');list.replaceChildren();
  for(const w of all)list.add(new Option(w.name+' · '+w.id.slice(0,8),w.id));
  if(id&&all.some(w=>w.id===id))list.value=id;
+ $('deleteWorkspace').hidden=!all.length;
  if(all.length)await select();
  else{$('box').style.display='none';$('jump').hidden=$('gitPanel').hidden=true;base=''}
 }
+$('deleteWorkspace').onclick=()=>run(async()=>{
+ const id=list.value;
+ if(!id||base!=='/workspaces/'+id||!safe())return;
+ const label=list.selectedOptions[0].textContent;
+ const token=id.slice(0,8);
+ if(prompt('Permanently delete '+label+'?\\nFiles and local Git history will be lost. Paused builds cannot resume. Developer history stays.\\nType '+token+' to confirm.')!==token)return;
+ const result=await request(base+'?confirm='+token,'DELETE');
+ edit();base='';list.replaceChildren();$('files').replaceChildren();
+ $('deleteWorkspace').hidden=$('jump').hidden=$('gitPanel').hidden=true;
+ $('box').style.display='none';
+ await init();
+ $('msg').textContent=result.warning||'Deleted '+label;
+});
 list.onchange=()=>{if(safe())run(select);else list.value=base.split('/').pop()};
 for(const action of ['copy','create'])$(action).onclick=()=>run(async()=>{
  if(!safe())return;const name=prompt('Workspace name');if(!name)return;

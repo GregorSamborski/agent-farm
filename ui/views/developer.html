@@ -76,6 +76,22 @@ main>*{min-width:0}
 .ticket[data-state=active]{border-left:3px solid #ffb454;padding-left:10px}
 
 .followItem{border-left:3px solid #536478;padding-left:10px}#follow[open]{border-color:#ffb454}#follow{scroll-margin-top:68px}
+@media(max-width:760px){
+ main{display:flex;flex-direction:column;gap:12px}
+ main>*,main>div:first-child,#buildSide,#out{width:100%;min-width:0;max-width:100%}
+ #out{order:-2;scroll-margin-top:66px}
+ #buildSide{order:-1;position:static}
+ main>div:first-child{order:0}
+ #buildSide,#jobs,main pre{max-height:none;overflow:visible}
+ main pre{white-space:pre-wrap;overflow-wrap:anywhere}
+ main .grid14{grid-template-columns:minmax(0,1fr)}
+ main :is(button,input,select,textarea){min-width:0;max-width:100%;overflow-wrap:anywhere}
+ main .row{flex-wrap:wrap}
+ main .setting{flex-wrap:wrap}
+ main .setting b{max-width:100%}
+ main :is(article,form,details,summary){overflow-wrap:anywhere}
+ main:has(#sideData[hidden])>div:first-child{order:-3}
+}
 </style>
 <div class="row"><h1>Developer</h1><a href="/workspace">Workspaces</a><span>Web · Python CLI</span></div>
 <div id="error" role="alert"></div>
@@ -134,6 +150,8 @@ main>*{min-width:0}
 <div><label for="repairs">Repairs (0-50)</label><input id="repairs" type="number" min="0" max="50" required value="3"></div></div>
 <details id="recoverySettings" hidden><summary>Workspace · diagnostics and limits</summary>
 <label><input type="checkbox" id="autonomy" checked style="width:auto"> Autonomous diagnosis</label>
+<label>Recovery models (autonomous workspaces)<select id="rescuePool"><option value="team">Assigned team</option><option value="local" selected>Team + installed local models</option><option value="all">Team + all available models</option></select></label>
+<small>All available models may send project data to additional providers and incur charges. Zero Budget still applies.</small>
 <label><input type="checkbox" id="delegation" checked style="width:auto"> Agent delegation</label>
 <small>Requires autonomous diagnosis. Up to two handoff decisions and one manager ruling per incident.</small>
 <small>Uses extra model calls after failures. Select a different Final reviewer for independent diagnosis. Diagnostics may contain code.</small>
@@ -548,6 +566,7 @@ function restore(r){
  restorePending=r;showChains(r.fallbacks||{});
  if(r.zero_budget)$('zeroBudget').checked=true;
  $('autonomy').checked=r.autonomy!==false;
+ $('rescuePool').value=r.rescue_pool||'team';
  $('delegation').checked=r.delegation!==false;
  $('outputTokens').value=r.output_tokens||0;
  $('contextTokens').value=r.context_tokens||16384;
@@ -585,7 +604,7 @@ function restore(r){
 }
 function readBrief(){
  const panel=!$('team').hidden&&$('multi').checked?votes().filter(x=>x.checked&&x.value!==$('reviewer').value).map(x=>x.value):[];
- let b={zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.fallbacks=b.workspace?order:{};b.manager_backup=b.workspace&&b.manager?$('manager_backup').value:'';b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;b.vision_model=b.visual_qa?$('vision_model').value:'';return b
+ let b={rescue_pool:$('rescuePool').value,zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.fallbacks=b.workspace?order:{};b.manager_backup=b.workspace&&b.manager?$('manager_backup').value:'';b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;b.vision_model=b.visual_qa?$('vision_model').value:'';return b
 }
 async function importBase(){
  const b=readBrief(),u=Object.fromEntries([...$('importFiles').files].map(f=>[f.name,f]));
@@ -615,6 +634,10 @@ function checkpointPanel(panel,t,r){
  const options=add(box,'details','');
  add(options,'summary','Change models before continuing');
  const team=add(options,'div','');
+ const rescue=add(add(options,'label','Recovery models (autonomous workspaces)'),'select','');
+ for(const [value,title] of [['team','Assigned team'],['local','Team + installed local models'],['all','Team + all available models']])rescue.add(new Option(title,value));
+ rescue.value=r.rescue_pool||'team';
+ add(options,'small','All available models may send code to additional providers and incur charges. Zero Budget still applies.');
  const selectors={};
  let loaded=false;
  options.ontoggle=async()=>{
@@ -627,15 +650,27 @@ function checkpointPanel(panel,t,r){
    const models=[...list.models,...(free?list.free_external:list.external)].filter(m=>!m.endsWith(':cloud')&&!m.endsWith('-cloud'));
    team.replaceChildren();
    resumedOrder=chainEditor(team,models,r.fallbacks);
+   add(team,'small','Add or replace developers for the remaining work. Accepted commits and tests stay in place.');
    add(team,'small',free?'Zero Budget stays on.':'External models may send project data and incur charges.');
-   for(const [role,title] of Object.entries({model:'Developer',alternate:'Alternate',third:'Third',manager:'Manager',reviewer:'Reviewer',architect:'Architect',qa_model:'QA',diagnostician:'Final reviewer'})){
-    if(!r[role])continue;
+   for(const [role,title] of Object.entries({model:'Developer 1',alternate:'Developer 2',third:'Developer 3',manager:foremanLabel,reviewer:'Reviewer',architect:'Architect',qa_model:'QA',diagnostician:'Final reviewer'})){
+    const optionalDeveloper=role==='alternate'||role==='third';
+    if(!r[role]&&role!=='manager'&&!optionalDeveloper)continue;
     const label=add(team,'label',title);
     const select=selectors[role]=add(label,'select','');
     select.setAttribute('aria-label','Resume '+title);
-    if(!models.includes(r[role]))select.add(new Option('Unavailable · '+r[role],r[role]));
+    if(optionalDeveloper)select.add(new Option('Off · no additional developer',''));
+    else if(!r[role])select.add(new Option('Off · standard planning',''));
+    if(r[role]&&!models.includes(r[role]))select.add(new Option('Unavailable · '+r[role],r[role]));
     for(const model of models)select.add(new Option(model,model));
-    select.value=r[role];
+    select.value=r[role]||'';
+   }
+   if(selectors.alternate&&selectors.third){
+    const updateThird=()=>{
+     selectors.third.disabled=!selectors.alternate.value;
+     if(selectors.third.disabled)selectors.third.value='';
+    };
+    selectors.alternate.addEventListener('change',updateThird);
+    updateThird();
    }
    if(r.visual_qa&&r.automatic_qa){
     const select=selectors.vision_model=add(add(team,'label','Vision observer (local)'),'select','');
@@ -646,12 +681,21 @@ function checkpointPanel(panel,t,r){
     select.value=r.vision_model||'';
     add(team,'small','Screenshots stay local. Reviewers receive text findings.');
    }
-   if(r.manager){
-    const select=selectors.manager_backup=add(add(team,'label','Foreman backup'),'select','');
+   if(selectors.manager){
+    const backupLabel=add(team,'label','Foreman backup');
+    const select=selectors.manager_backup=add(backupLabel,'select','');
     select.setAttribute('aria-label','Resume foreman backup');
     select.add(new Option('Auto · local team',''));
-    for(const m of list.models.filter(m=>!m.endsWith(':cloud')&&!m.endsWith('-cloud')))select.add(new Option(m,m));
+    const locals=list.models.filter(m=>!m.endsWith(':cloud')&&!m.endsWith('-cloud'));
+    if(r.manager_backup&&!locals.includes(r.manager_backup))select.add(new Option('Unavailable · '+r.manager_backup,r.manager_backup));
+    for(const m of locals)select.add(new Option(m,m));
     select.value=r.manager_backup||'';
+    const updateBackup=()=>{
+     select.disabled=!selectors.manager.value;
+     backupLabel.style.display=select.disabled?'none':'';
+    };
+    selectors.manager.addEventListener('change',updateBackup);
+    updateBackup();
    }
   }catch(e){team.textContent=e.message;loaded=false}
  };
@@ -669,19 +713,27 @@ function checkpointPanel(panel,t,r){
  add(box,'small','Resume keeps the current candidate and remaining time/repair budget. Retry step discards only the unaccepted candidate and renews the limits. Completed steps stay committed.');
  const actions=add(box,'div','','row');
  const note=add(box,'small','');note.setAttribute('role','status');
- for(const [mode,label] of [['resume','Resume'],['retry','Retry step']]){
+ const buttons=[['resume','Resume'],['retry','Retry step']];
+ if(r.build_outcome==='READY_FOR_REVIEW'&&cp.candidate&&index===r.tickets.length-1&&r.qa_results?.some(x=>x.status!=='PASS')){
+  buttons.push(['accept','Accept with warnings']);
+  add(box,'small','Accept reruns the saved browser checks and commits the exact pending edits to work only if no new failures appear. Skips further model and visual review. Uses saved settings.');
+  for(const x of r.qa_results.filter(x=>x.status!=='PASS'))add(box,'p',x.status+' · '+x.name+' · '+x.detail);
+ }
+ for(const [mode,label] of buttons){
   const btn=add(actions,'button',label,mode==='resume'?'primary':'');
   btn.type='button';
   btn.onclick=async()=>{
+   if(mode==='accept'&&!confirm('Commit these pending changes to work with the listed earlier QA issues and no further model or visual review? The queue may continue.'))return;
    if(mode==='retry'&&!confirm('Retry this step from the last accepted commit? Pending edits will be discarded in the new run. Completed steps stay committed; the old paused build remains available.'))return;
-   const roles=Object.fromEntries(Object.entries(selectors).map(([role,select])=>[role,select.value]));
+   const roles=Object.fromEntries(Object.entries(selectors).filter(([role,select])=>!select.disabled||role==='third').map(([role,select])=>[role,select.value]));
    for(const el of actions.children)el.disabled=true;
+   roles.rescue_pool=rescue.value;
    if(resumedOrder)roles.fallbacks=JSON.stringify(resumedOrder);
    if(operatorQA.value.trim())roles.operator_qa=operatorQA.value.trim();
    if(qaRound.checked)roles.new_qa_round='1';
    note.textContent='Checking saved work...';
    try{
-    const result=await request('/projects/'+encodeURIComponent(t.id)+'/workspace-continue?mode='+mode,roles);
+    const result=await request('/projects/'+encodeURIComponent(t.id)+'/workspace-continue?mode='+mode,mode==='accept'?{}:roles);
     key=result.id;last='';note.textContent='Queued';refresh()
    }catch(e){note.textContent=e.message;for(const el of actions.children)el.disabled=false}
   };
@@ -722,7 +774,7 @@ function modelSummary(t,r){
  const changed=side.dataset.key!==t.id;
  side.dataset.key=t.id;
  $('sideTitle').textContent=config.name||'Build';
- $('sideRef').textContent=t.id.slice(0,8)+' · '+t.status;
+ $('sideRef').textContent=t.id.slice(0,8)+' · '+(r.build_outcome||t.status);
  $('sideEmpty').hidden=true;
  $('sideData').hidden=false;
  const team=new Map(),last=new Map();
@@ -859,7 +911,9 @@ setInterval(()=>{if($('follow').open&&developerVisible())followLoad()},5000);
 
 function renderBuild(t){
 const r=t.result||{},o=$('out');o.replaceChildren();
-const h=add(o,'div','','row');add(h,'h2',r.name||'Build');add(h,'b',t.status==='done'?(r.passed?'Checks passed':r.issues?.length?'Issues found':'Saved'):t.status,t.status==='done'&&!r.passed?'queued':t.status);
+const h=add(o,'div','','row');add(h,'h2',r.name||'Build');add(h,'b',r.build_outcome||(t.status==='paused'?'PAUSED':t.status==='failed'?'FAILED':t.status==='done'?(r.passed?'Checks passed':r.issues?.length?'Issues found':'Saved'):t.status),t.status==='done'&&!r.passed?'queued':t.status);
+if(r.build_outcome==='READY_FOR_REVIEW')add(o,'p','Pending edits retained for your review. Resume to verify them. No automatic acceptance.');
+for(const note of r.outcome_warnings||[])add(o,'p','Warning · '+note);
 const overview=add(o,'section','','runOverview');
 const steps=Array.isArray(r.tickets)?r.tickets:[];
 const completed=steps.filter(x=>x.status==='done').length;
@@ -995,6 +1049,7 @@ if(r.activity){
  add(box,'p',r.log?.at(-1)||'No activity reported');
  if(r.model)add(box,'small','Configured developer · '+r.model)
 }
+add(h,'a','Short log').href='/projects/'+t.id+'/log?compact=true';
 add(h,'a','Export log · '+t.id.slice(0,8)).href='/projects/'+t.id+'/log';
 const inheritedQueue=!!r.parent&&!!r.tickets?.length&&!r.review_step&&!r.events?.some(e=>e.event==='plan');
 if((r.manager||r.manager_latest)&&!r.audit){

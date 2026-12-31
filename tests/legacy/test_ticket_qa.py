@@ -77,31 +77,15 @@ class TicketTests(unittest.TestCase):
         self.assertEqual(result,[good])
         self.assertEqual(self.state["qa_cases"][1],good)
 
-    def css_retry(self, second):
+    def test_native_selector_reaches_browser_without_python_rewrite(self):
         import json
-        invalid = case("[T2] Restart", show, ("click", "button:has-text('Restart')", ""), live)
-        self.suite[1] = case("[T2] Restart", click, live)
-        calls = []
-        def generate(cfg, msg, data, mode):
-            calls.append(mode)
-            if len(calls) == 2:
-                self.assertEqual(data["invalid_selectors"], ["cases[0].steps[1]"])
-            self.assertLessEqual(len(calls), 2)
-            return json.dumps(dict(cases=[invalid if len(calls) == 1 else second]))
-        with patch.dict("sys.modules", developer=NS(generate=generate)):
-            return q.prepare(config,self.state,self.tickets[1],2,self.suite,B,"x.html",lambda *a:None)
-
-    def test_correct_selector_only(self):
-        fixed = case("[T2] Restart", show, click, ("visible", "#status", ""))
-        self.assertEqual(self.css_retry(fixed), [good])
-        self.assertIn("correcting unsupported CSS", str(self.state["log"]))
-
-    def test_css_retry_still_invalid(self):
-        with self.assertRaises(q.Blocked):
-            self.css_retry(case("[T2] Restart", show, ("click", "button:first-child", ""), live))
-        self.assertEqual(self.state["qa_owner"], "QA")
-        self.assertNotIn("input_value", str(self.state["log"]))
-
-    def test_css_retry_cannot_skip_click(self):
-        with self.assertRaises(q.Blocked):
-            self.css_retry(case("[T2] Restart", show, live))
+        for selector in ('button:first-child','footer a[href="https://example.com"]',
+                         "button:has-text('Restart')"):
+            planned=case("[T2] Restart",show,("click",selector,""),live)
+            calls=[]
+            def generate(*args):
+                calls.append(args)
+                return json.dumps(dict(cases=[planned]))
+            answer=q._ticket_plan(generate,None,"Plan",{},self.state)
+            self.assertEqual(answer.cases[0].steps[1].selector,selector)
+            self.assertEqual(len(calls),1)
