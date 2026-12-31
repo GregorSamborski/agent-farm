@@ -48,7 +48,7 @@ class Council(tm.TestCase):
     def test_schema(self):
         b=developer.Brief.model_validate(dict(self.brief,model="gpt-oss:20b"))
         with patch.object(developer.httpx,"post") as post:
-            post.return_value.json.return_value={"message":{"content":opinion()}}
+            post.return_value=developer.httpx.Response(200,request=developer.httpx.Request("POST","http://ollama:11434/api/chat"),json={"message":{"content":opinion()}})
             for mode in ("final","ballot"):
                 developer.generate(b,"test",{},mode)
                 payload=post.call_args.kwargs["json"]

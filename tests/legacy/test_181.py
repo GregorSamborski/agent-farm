@@ -10,7 +10,7 @@ goal=dict(action="text",selector="#status",value="Victory")
 def case(action):
     return dict(name="Victory check",steps=[action,goal])
 def failure(action):
-    return dict(issues=[],qa_results=[dict(status="UNVERIFIED",trace=[dict(step=1)],detail="Locator.fill: Error: Element is not an <input>" if action==fill else "strict mode violation")])
+    return dict(issues=[],qa_results=[dict(status="UNVERIFIED",trace=[dict(step=1,action=action["action"])],detail="Locator.fill: Error: Element is not an <input>" if action==fill else "strict mode violation")])
 
 class Guard(tm.TestCase):
     setUp=web.Web.setUp

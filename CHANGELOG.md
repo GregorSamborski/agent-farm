@@ -2,6 +2,13 @@
 
 Releases are listed newest first. Each heading uses the version reported by the API. The history through 0.22.0 was reconstructed from release snapshots, tests and project documentation. Dates and undocumented releases have been omitted.
 
+## Unreleased - Clean installation and repository maintenance
+
+- Remove obsolete patch delivery files from the application repository.
+- Name recent regression modules by feature and include visual section checks in normal test discovery.
+- Separate contributor CI from live installation smoke checks; support isolated database, memory and host ports for disposable installations.
+- Keep existing runtime behaviour and version unchanged.
+
 ## 0.32.3 - Bounded acceptance context
 
 - Send the current ticket contract to the foreman rather than accumulated QA and recovery history at stage acceptance.

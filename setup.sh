@@ -19,7 +19,7 @@ done
 docker compose version
 docker info >/dev/null
 
-if [[ -e .env || -e compose.override.yaml ]]; then
+if [[ -e .env || -e compose.override.yaml || -e compose.override.yml ]]; then
     echo "Existing configuration detected."
     echo "Installation stopped to protect your settings."
     exit 1
@@ -63,6 +63,25 @@ esac
     exit 1
 }
 
+# Separate host ports allow a disposable installation beside an existing farm.
+port=${FARM_PORT:-8081}
+ollama_port=${FARM_OLLAMA_PORT:-11434}
+for value in "$port" "$ollama_port"; do
+    if [[ ! "$value" =~ ^[1-9][0-9]{0,4}$ ]] || (( value > 65535 )); then
+        echo "Invalid host port: $value"
+        exit 1
+    fi
+done
+if [[ "$port" == "$ollama_port" ]]; then
+    echo "Dashboard and Ollama need different host ports."
+    exit 1
+fi
+memory_dir=${AGENT_FARM_MEMORY_DIR:-}
+if [[ -n "$memory_dir" && ( "$memory_dir" != /* || "$memory_dir" == *"'"* || "$memory_dir" == *$'\n'* || "$memory_dir" == *$'\r'* ) ]]; then
+    echo "AGENT_FARM_MEMORY_DIR must be an absolute path without quotes or newlines."
+    exit 1
+fi
+
 umask 077
 
 password=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
@@ -71,8 +90,15 @@ cat > .env <<ENV
 FARM_PASSWORD=$password
 FARM_MODEL=$model
 FARM_BIND=127.0.0.1
-FARM_PORT=8081
+FARM_PORT=$port
+FARM_OLLAMA_PORT=$ollama_port
 ENV
+if [[ -n "$memory_dir" ]]; then
+    printf "AGENT_FARM_MEMORY_DIR='%s'\n" "$memory_dir" >> .env
+fi
+
+# Keep generated settings and volumes on failure so a download/build can be retried.
+trap 'echo "Installation did not complete. Configuration and data were preserved. Inspect docker compose ps/logs; retry the failed step, then bash verify-install.sh." >&2' ERR
 
 if [[ -n "$gpu_file" ]]; then
     cp "$gpu_file" compose.override.yaml
@@ -99,16 +125,16 @@ docker compose exec -T ollama ollama pull "$model"
 echo "Building Agent Farm..."
 docker compose up -d --build --wait
 
-echo "Running tests..."
-docker compose exec -T api python -m unittest -v
+echo "Verifying the running installation..."
+bash verify-install.sh
 
 echo
 echo "========================================"
 echo "       Installation complete!"
 echo "========================================"
 echo
-echo "Dashboard: http://127.0.0.1:8081"
-echo "API docs:  http://127.0.0.1:8081/docs"
+echo "Dashboard: http://127.0.0.1:$port"
+echo "API docs:  http://127.0.0.1:$port/docs"
 echo "Model:     $model"
 echo
-echo "Run bash demo.sh to test inference."
+echo "Run FARM_URL=http://127.0.0.1:$port bash demo.sh to test inference."

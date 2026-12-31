@@ -7,7 +7,7 @@ import visual_qa as qa
 
 def answer(*ids, observation="appearance", status="PASS", frames=(1, 2)):
     return json.dumps(dict(findings=[dict(target=i, status=status, frames=frames,
-                                          observation=observation, evidence="Tower appeared") for i in ids]))
+                                          observation=observation, covers_target=True, evidence="Tower appeared") for i in ids]))
 
 
 class Retry(unittest.TestCase):

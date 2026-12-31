@@ -33,11 +33,11 @@ class Recovery(tm.TestCase):
         self.assertFalse(self.recover(self.plan("200","Gold")))
         self.assertTrue(qa.visual_target(self.state["qa_skipped"][0]))
 
-    def test_visual_fallback(self):
+    def test_missing_browser_evidence_is_not_visual(self):
         self.assertFalse(self.recover("{}"))
         with tm.patch.object(v,"choose",side_effect=ValueError("No vision")) as choose:
             v.inspect(self.b,self.state,{},self.bundle,self.entry,{},lambda *a:None)
-            choose.assert_called_once()
+            choose.assert_not_called()
         self.assertTrue(self.state["qa_skipped"])
 
     @unittest.skipUnless(os.getenv("CHROMIUM_BIN"),"Requires Chromium")

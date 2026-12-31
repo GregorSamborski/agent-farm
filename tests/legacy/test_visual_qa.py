@@ -6,7 +6,7 @@ import developer as d,visual_qa as v
 class Visual(unittest.TestCase):
     def setUp(self):
         self.b=d.Brief(name="test",prompt="Verify movement",model="vision",visual_qa=True,automatic_qa=True)
-        self.state=dict(log=[],qa_skipped=[dict(name="motion",detail="Manual verification required")])
+        self.state=dict(log=[],qa_skipped=[dict(name="motion",detail="Manual verification required",evidence_route="visual")])
         self.bundle={"index.html":dict(mime="text/html",data=base64.b64encode(b'<canvas id="game" onclick="this.style.backgroundColor = &quot;red&quot;"></canvas>').decode())}
     def inspect(self):
         return v.inspect(self.b,self.state,dict(task="motion"),self.bundle,"index.html",dict(image="first"),lambda *a:None)
@@ -19,7 +19,7 @@ class Visual(unittest.TestCase):
             v.reset(self.state)
             frames=[dict(image="a"),dict(image=second)]
             report=dict(qa_results=[dict(status="CAPTURED",frames=frames)])
-            answer=json.dumps(dict(findings=[dict(target=0,status="PASS",frames=ids,evidence="moved right")]))
+            answer=json.dumps(dict(findings=[dict(target=0,status="PASS",frames=ids,observation="appearance",covers_target=True,evidence="moved right")]))
             with patch.object(v,"choose",return_value=("model","vision")),patch.object(d,"check",return_value=report),patch.object(d,"generate",side_effect=['{"steps":[{"action":"wait","value":"500"}]}',answer]):
                 self.inspect()
                 self.assertEqual(not self.state["qa_skipped"],ok,self.state)

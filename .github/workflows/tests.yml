@@ -3,6 +3,7 @@ name: Agent Farm CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,26 +11,29 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-
+    env:
+      TEST_DB: sqlite://
+      AGENT_FARM_MEMORY_DIR: ${{ runner.temp }}/agent-farm-memory
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
-
       - name: Install dependencies
         run: pip install -r requirements.txt
-
-      - name: Run unit tests
+      - name: Run unit and regression tests
         run: python -m unittest discover -s tests -t . -v
 
+  configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Validate shell scripts
         run: |
           bash -n setup.sh
           bash -n demo.sh
-
+          bash -n verify-install.sh
       - name: Validate Docker Compose configurations
         env:
           FARM_PASSWORD: ci-test-only
@@ -37,3 +41,15 @@ jobs:
           docker compose -f compose.yaml config --quiet
           docker compose -f compose.yaml -f compose.amd.yaml config --quiet
           docker compose -f compose.yaml -f compose.nvidia.yaml config --quiet
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript and checkpoint controls
+        run: |
+          node --check ui/app.js
+          node tests/test_checkpoint_resume.js

@@ -74,7 +74,7 @@ class Recovery(unittest.TestCase):
         wb.Builds.setUp(self)
         self.brief.update(automatic_qa=True,lock_html=False,autonomy=True,repairs=1)
         self.start=lambda:wb.Builds.start(self)
-        with patch.object(tm.developer,"check",side_effect=[dict(issues=[]),dict(issues=[]),fixture.PASS]):
+        with patch.object(tm.developer,"check",side_effect=[dict(issues=[]),fixture.PASS]):
             result=wb.Builds.job(self,[fixture.PLAN,fixture.SCOPE,wb.EMPTY,
                                       wb.edit(("index.html","",fixture.HTML))])["result"]
         self.assertTrue(result["passed"],result["log"])

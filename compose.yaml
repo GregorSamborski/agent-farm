@@ -25,7 +25,7 @@ services:
     volumes:
       - ./models/ollama:/root/.ollama
     ports:
-      - "127.0.0.1:11434:11434"
+      - "127.0.0.1:${FARM_OLLAMA_PORT:-11434}:11434"
     environment:
       OLLAMA_KEEP_ALIVE: 15m
       OLLAMA_CONTEXT_LENGTH: "8192"

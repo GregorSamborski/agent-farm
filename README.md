@@ -111,7 +111,7 @@ running it outside the test environment.
 
 ### Requirements
 
-- Ubuntu (primary platform). Other Linux distributions, macOS, WSL2 and native Windows are unverified.
+- Ubuntu (primary platform). Other Linux distributions, macOS and WSL2 are unverified. Native Windows is not supported.
 - Docker Engine with Docker Compose v2
 - Bash
 - Python 3
@@ -124,6 +124,8 @@ Clone the repository and enter its directory. Run the installer before
 creating any configuration files. It stops if `.env` already exists.
 
 ```bash
+git clone https://github.com/GregorSamborski/agent-farm.git
+cd agent-farm
 bash setup.sh
 ```
 
@@ -140,13 +142,41 @@ GPU acceleration requires compatible hardware and host drivers.
 The NVIDIA configuration has not yet been hardware-tested.
 
 The installer generates a database password, downloads the selected
-model, builds the containers and runs the unit tests.
+model, builds the containers and runs live installation smoke checks.
+These check API/database connectivity, the worker and Ollama, writable storage,
+and the offline Chromium and Python runners. No model inference is performed.
+Run `bash verify-install.sh` again to check an idle running installation.
+The full contributor test suite is separate from the runtime image.
 
 After installation, use [.env.example](.env.example) as a reference.
 Add optional settings to the generated `.env` and keep its database password.
 See [external models and Zero Budget](docs/external-models.md) for provider setup.
 
 The first installation requires internet access.
+
+### Clean installation beside an existing farm
+
+Use a distinct checkout directory, different host ports, and a distinct
+memory directory. Use an unused Compose project name (normally derived
+from the checkout directory). Do not share the existing farm's .env,
+memory, models or volumes.
+
+```bash
+git clone --branch develop https://github.com/GregorSamborski/agent-farm.git agent-farm-clean
+cd agent-farm-clean
+FARM_PORT=8082 FARM_OLLAMA_PORT=11435 \
+  AGENT_FARM_MEMORY_DIR="$HOME/.agent-farm-clean/memory" bash setup.sh
+```
+
+Open http://127.0.0.1:8082/. To test inference use
+`FARM_URL=http://127.0.0.1:8082 bash demo.sh`. A second model server
+requires additional RAM, VRAM and disk space; avoid loading large models
+in both installations simultaneously.
+
+If setup fails after generating .env, it preserves the configuration and
+volumes. Inspect `docker compose ps` and logs. Retry the failed model pull
+or `docker compose up -d --build --wait`, then run `bash verify-install.sh`.
+Do not delete existing volumes to retry installation.
 
 ### Access the dashboard
 
@@ -308,10 +338,22 @@ and model weights have their own licenses.
 
 ## Running regression tests
 
-From the repository root with requirements installed, run
-`python -m unittest discover -s tests -t . -v`. For a focused check, use
-`python -m unittest tests.legacy.test_chat_models -v`.
-The runtime image excludes the tests directory.
+From the repository root on Python 3.12:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+TEST_DB=sqlite:// AGENT_FARM_MEMORY_DIR="$(mktemp -d)" python -m unittest discover -s tests -t . -v
+node tests/test_checkpoint_resume.js
+```
+
+For a focused check, use `TEST_DB=sqlite:// python -m unittest tests.test_native_selectors -v`.
+The runtime image excludes the tests directory. Regression tests use SQLite and
+mocked model/browser responses where applicable. Browser-specific integration
+tests require Playwright and an installed Chromium binary set via CHROMIUM_BIN.
+CI runs Python, shell/Compose and frontend checks independently; a failure in one
+job does not hide the other results.
 
 ## Cockpit navigation
 

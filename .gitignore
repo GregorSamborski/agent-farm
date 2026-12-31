@@ -60,3 +60,10 @@ Thumbs.db
 compose.local.yaml
 
 gpu-status.sh
+
+# Local patch delivery artefacts (not part of the application)
+/apply-patch.sh
+/install.py
+/payload/
+/update.patch
+/*.py.new

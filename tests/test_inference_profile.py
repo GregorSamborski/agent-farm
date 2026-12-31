@@ -25,7 +25,7 @@ def payload():
 
 
 def answer(status,ids):
-    return json.dumps(dict(findings=[dict(target=0,status=status,frames=ids,evidence="two views")]))
+    return json.dumps(dict(findings=[dict(target=0,status=status,frames=ids,observation="appearance",covers_target=True,evidence="two views")]))
 
 
 class Profiles(unittest.TestCase):
@@ -81,11 +81,12 @@ class Profiles(unittest.TestCase):
     def test_pair_conflict_and_reuse(self):
         frames=[dict(image=str(i)) for i in range(3)]
         self.d.generate=Mock(side_effect=[ip.VisualCapacity(),answer("PASS",[1,2]),answer("FAIL",[2,3]),
+                                          ip.VisualCapacity(),answer("PASS",[1,2]),answer("PASS",[2,3]),
                                           answer("PASS",[1,2]),answer("PASS",[2,3])])
-        for expected in ["FAIL","PASS"]:
+        for expected in ["UNVERIFIED","PASS","PASS"]:
             result=visual_qa.review_frames(self.d,self.b,"",{},frames,[0],self.state,lambda *a:None)
             self.assertEqual(result[0].status,expected)
-        self.assertEqual(self.d.generate.call_count,5)
+        self.assertEqual(self.d.generate.call_count,8)
 
     def test_no_retry_without_autonomy(self):
         self.b.autonomy=False

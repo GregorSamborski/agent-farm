@@ -35,9 +35,10 @@ class SectionScroll(unittest.TestCase):
         self.assertIsNone(self.plan('Verify mobile sections and card layout'))
 
     def test_scroll_validation(self):
-        for args in [dict(selector=''),dict(selector='#x',value='3'),dict(selector='#x',x=1,y=1),dict(selector='a[href="#x"]')]:
+        for args in [dict(selector=''),dict(selector='#x',value='3'),dict(selector='#x',x=1,y=1)]:
             with self.assertRaises(ValueError):
                 v.Action(action='scroll',**args)
+        self.assertEqual(v.Action(action="scroll",selector='a[href="#x"]').selector,'a[href="#x"]')
 
     def fake_browser(self):
         browser=Mock()

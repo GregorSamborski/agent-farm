@@ -49,7 +49,7 @@ class CanvasRoute(unittest.TestCase):
                    json.dumps(dict(steps=self.case["steps"][:1])),
                    json.dumps(dict(steps=[dict(action="click", selector="button", label=x)
                                          for x in ("Basic", "Rapid")])),
-                   json.dumps(dict(findings=[dict(target=0, status="PASS", frames=[2, 3],
+                   json.dumps(dict(findings=[dict(target=0, status="PASS", frames=[2, 3], observation="appearance", covers_target=True,
                                                    evidence="Blue and red towers")]))]))
         with patch.dict("sys.modules", developer=d), patch.object(v, "choose", return_value=("model","vision")):
             errors = v.inspect_ticket(self.b, self.state, self.ticket, {"page": {"data": ""}},

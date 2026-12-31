@@ -14,7 +14,7 @@ class Shared(unittest.TestCase):
         self.state = dict(log=[])
         self.ticket = dict(task="Color",visual_goal="Compare colors")
         cfg = NS(visual_qa=True,automatic_qa=True,prompt="Compare colors",workspace="local",
-                 autonomy=autonomy,model_copy=lambda update:NS(**update))
+                 autonomy=autonomy,delegation=True,model_copy=lambda update:NS(**update))
         self.d = NS(generate=Mock(side_effect=[good]+replies),check=Mock(return_value=captured))
         choices = [("model","primary"),("alternate","backup") if available else ValueError()]
         with patch.dict("sys.modules",developer=self.d),patch.object(v,"choose",side_effect=choices):

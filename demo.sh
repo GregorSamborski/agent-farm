@@ -1,5 +1,6 @@
+#!/usr/bin/env bash
 set -euo pipefail
-url=http://127.0.0.1:8081/tasks
+url=${FARM_URL:-http://127.0.0.1:8081}/tasks
 id=$(curl -fsS "$url" -H 'Content-Type: application/json' -d '{
  "agent":"offer",
  "text":"Plusnet Full Fibre 500 offers 500 Mbps download and 75 Mbps upload for £27.99 a month on a 24-month contract. No activation fee. Monthly price increases by £3 every April."

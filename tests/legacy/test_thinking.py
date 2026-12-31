@@ -1,5 +1,4 @@
 from tests.legacy.test_manager import developer as d, TestCase, patch
-from unittest.mock import Mock
 class ThinkingTest(TestCase):
     def setUp(self):
         self.b=d.Brief(name="Example",model="gemma4:12b",manager="gemma4:12b",alternate="qwen3:8b",third="qwen3.6:27b",prompt="game")
@@ -8,7 +7,7 @@ class ThinkingTest(TestCase):
         self.addCleanup(modes.stop)
     def send(self,b,plan,cut=0):
         with patch.object(d.httpx,"post") as post:
-            post.side_effect=[Mock(json=lambda:{"done_reason":"length","message":{"content":"partial"}})]*cut+[Mock(json=lambda:{"message":{"content":"ok"}})]
+            post.side_effect=[d.httpx.Response(200,request=d.httpx.Request("POST","http://ollama:11434/api/chat"),json={"done_reason":"length","message":{"content":"partial"}})]*cut+[d.httpx.Response(200,request=d.httpx.Request("POST","http://ollama:11434/api/chat"),json={"message":{"content":"ok"}})]
             self.assertEqual(d.generate(b,"test",{},plan),"ok")
             return [x.kwargs["json"].get("think") for x in post.call_args_list]
     def test_roles(self):

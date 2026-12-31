@@ -44,9 +44,9 @@ class Recovery(tm.TestCase):
     def test_limits(self):
         token=tm.developer.call_state.set(None)
         self.addCleanup(tm.developer.call_state.reset,token)
-        b=tm.developer.Brief(**self.brief,model_timeout=1100,output_tokens=8192,context_tokens=32768)
+        b=tm.developer.Brief(**self.brief,model_timeout=1100,output_tokens=8192,context_tokens=32768,adaptive=False)
         with patch.object(tm.developer,"resolve_think",return_value=(None,None)),patch.object(rec.httpx,"post") as post:
-            post.return_value.json.return_value={"message":{"content":advice()}}
+            post.return_value=rec.httpx.Response(200,request=rec.httpx.Request("POST","http://ollama:11434/api/chat"),json={"message":{"content":advice()}})
             tm.developer._generate(b,"test",{},"recovery")
             kw=post.call_args.kwargs
             self.assertEqual(kw["timeout"],1100)

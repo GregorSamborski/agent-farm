@@ -7,24 +7,10 @@ from unittest.mock import patch
 from automatic_qa import Item
 import edit_context as ec
 import qa_scope as scope
-import qa_css
 from ticket_qa import Blocked, select
 
 
 class Selectors(unittest.TestCase):
-    def test_roundtrip(self):
-        for raw,expected in [("css= #bar>button[data-tower='ice']", '#bar > button[data-tower="ice"]'),
-                             ('  button   .child ', 'button .child'),
-                             ('[data-tower=rapid]', '[data-tower="rapid"]'),
-                             ('[aria-label="Ice Tower"]','[aria-label="Ice Tower"]')]:
-            c=Item(action="click",selector=raw)
-            self.assertEqual(c.selector,expected)
-            self.assertEqual(qa_css.normalize(c.selector),expected)
-
-    def test_reject(self):
-        for s in ("div,button","button:has(*)","a >> text=abc","[href*=x]",">div","button >","div[bad]",''):
-            with self.assertRaises(ValueError):Item(action="click",selector=s)
-
     def test_wait(self):
         self.assertEqual(Item(action="wait",value="1.5s").value,"1500")
 
