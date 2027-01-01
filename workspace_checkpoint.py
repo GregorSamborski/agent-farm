@@ -171,10 +171,25 @@ def fork(state, brief, source, mode):
                previous_restarts=saved.pop("restart_history",[]))
     saved.setdefault("manual_history",[]).append(event)
     if mode=="retry":
+        import farm_team
+        farm_team.migrate_hidden_text(saved,tickets,saved.get("qa_cases",[]))
+        farm_team.migrate_relative_literal(saved,tickets,saved.get("qa_cases",[]))
+        farm_team.migrate_selector_mismatch(saved,tickets,saved.get("qa_cases",[]))
+        import loss_evidence
+        loss_evidence.migrate(saved,tickets,saved.get("qa_cases",[]))
         discard(saved)
         stamp(saved,head,0,brief.repairs,"Retry current step")
-        for field in ("loop_guard","loop_next","qa_plan_attempted","qa_recovery","qa_rejected_draft",
+        import qa_semantics
+        # A retry normally forgets current results. Retain the evidence of a
+        # malformed generated action/value until the checkpoint migration can
+        # distinguish that failure from a real product defect and archive it.
+        malformed=(saved.get("qa_candidate_planning") and not ticket.get("operator_qa") and
+                   any(saved.get("qa_bindings",{}).get(case.get("name"))==ticket["task"]
+                       and qa_semantics.aliases(case,ticket)
+                       for case in saved.get("qa_cases",[])[saved.get("qa_previous",0):]))
+        for field in ("syntax_rejections","pre_edit_probe","loop_guard","loop_next","qa_plan_attempted","qa_recovery","qa_rejected_draft",
                       "compared","ticket_qa","visual_results","qa_comparison"):
+            if malformed and field in ("ticket_qa","qa_comparison"):continue
             ticket.pop(field,None)
         ticket.update(tries=0,total_tries=0)
         saved.pop("empty_writes",None)

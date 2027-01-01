@@ -48,8 +48,12 @@ def confirm(b,state,suite,report,bundle,entry,progress):
             return (last.get("step"),last.get("action"),last.get("selector"))
         confirmed=(check.get("status")=="FAIL" and signature(row)==signature(check)
                    and (signature(row)[0] is not None or row.get("detail")==check.get("detail")))
-        state.setdefault("qa_rechecks",[]).append(dict(name=suite[i]["name"],confirmed=confirmed,
-            first=row.get("detail","")[:300],second=check.get("detail","")[:300]))
+        evidence=dict(name=suite[i]["name"],confirmed=confirmed,
+            first=row.get("detail","")[:300],second=check.get("detail","")[:300])
+        comparison=(row.get("trace") or [{}])[-1].get("action_comparison")
+        if confirmed and comparison and comparison==(check.get("trace") or [{}])[-1].get("action_comparison"):
+            evidence["action_comparison"]=comparison
+        state.setdefault("qa_rechecks",[]).append(evidence)
         if not confirmed:
             row.update(status="UNVERIFIED",failure_kind="inconsistent",
                        detail="Failure not reproduced consistently. "+row.get("detail","")[:180])

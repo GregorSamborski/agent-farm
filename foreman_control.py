@@ -165,7 +165,8 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
               "Do not repeat a strategy which failed on identical evidence. Prefer viable recovery over pause. "
               "Preserve the complete original criteria, existing regression tests and accepted commits. "
               "Never approve, skip proof, weaken an assertion, execute commands or change the ticket contract. "
-              "A failed product check requires product repair, not an easier test. Missing evidence is not a product defect.")
+              "A failed product check requires product repair, not an easier test. Missing evidence is not a product defect. "
+              "Chromium implements unchanged_canvas and unchanged_text as sampled stability actions; they compare fresh-page or before_step values through real waits and interactions. Never advise replacing them with guessed exact counter values.")
     def ask(model):
         import developer as d
         cfg = b.model_copy(update={"model": model, "_think_slot": "manager"})
@@ -278,6 +279,12 @@ def qa_recover(b, state, t, step, exc, progress, repairs, diff, reads, outputs=N
         if getattr(b, "delegation", False):
             current = getattr(b, "qa_model", None) or getattr(b, "manager", None) or b.model
             seen = {current}
+            previous=t.get("qa_strategy",{})
+            if (previous.get("candidate")==fp and previous.get("action")=="delegate_plan"
+                    and previous.get("model")):
+                # The last planner just returned an invalid draft. Offer a
+                # different author or the primary instead of the same handoff.
+                seen.add(previous["model"])
             for role in ("reviewer", "alternate", "model", "manager", "diagnostician", "architect", "manager_backup"):
                 model = getattr(b, role, None)
                 if model and model not in seen and delegation.local(model) and delegation.available(b,state,[model]):
@@ -334,7 +341,8 @@ def qa_recover(b, state, t, step, exc, progress, repairs, diff, reads, outputs=N
         plan["case"] = disputed["name"]
         t.setdefault("invalid_browser", {})[disputed["name"]] = reason
         expectations = t.setdefault("rejected_expectations", [])
-        for item in disputed["steps"]:
+        # Missing coverage or a malformed operation does not disprove a value.
+        for item in (disputed["steps"] if isinstance(exc,tq.DisputedTest) else []):
             if item["action"] in ("text","exact_text","value"):
                 value = " ".join(item.get("value","").lower().split())
                 if value and value not in expectations:

@@ -140,8 +140,20 @@ def run_cases(browser,route,url,cases):
                     timer=setTimeout(()=>finish({error:'Worker execution timed out'}),timeout);
                     w.onerror=e=>{e.preventDefault();finish({error:'Worker error: '+(e.message||'module load failed').slice(0,160)})};
                     w.onmessageerror=()=>finish({error:'Worker message could not be decoded'});
-                    w.onmessage=e=>finish(typeof e.data!=='string'?{error:'Worker must return JSON text'}:
-                        e.data.length>12000?{error:'Worker returned oversized output'}:{sample:e.data})
+                    w.onmessage=e=>{
+                        try {
+                            let data=e.data;
+                            if(typeof data!=='string'){
+                                if(!data || typeof data!=='object')throw new Error('Expected observations or JSON text');
+                                data=JSON.stringify(data,(_,v)=>{
+                                    if(typeof v==='number'&&!Number.isFinite(v))throw new Error('Non-finite observation');
+                                    return v;
+                                });
+                            }
+                            if(typeof data!=='string')throw new Error('Missing observation data');
+                            finish(data.length>12000?{error:'Worker returned oversized output'}:{sample:data});
+                        }catch(e){finish({error:'Invalid worker output: '+String(e).slice(0,160)})}
+                    }
                 })""",dict(path=target,timeout=max(1,min(6000,int((deadline-time.monotonic())*1000)))))
                 if "sample" in payload and not errors:row.update(status="OBSERVED",sample=payload["sample"])
                 else:row.update(detail=str(payload.get("error") or (errors[0] if errors else "Worker did not return observations"))[:220])
@@ -170,8 +182,16 @@ def run_cases(browser,route,url,cases):
                 return loc
             def sample(s):
                 loc=locate(s)
+                if s["action"]=="unchanged_text" and s.get("include_hidden"):
+                    if loc.count()!=1:
+                        raise qa_decision.TestError("Stable DOM text requires one match: "+s["selector"])
+                    visible=loc.is_visible()
+                    text=loc.inner_text() if visible else loc.text_content()
+                    if not visible and not (text or "").strip():
+                        raise qa_decision.TestError("Hidden DOM text is empty; choose an observable status: "+s["selector"])
+                    return (visible,text)
                 if not loc.is_visible():raise ValueError("Element not visible: "+s["selector"])
-                if s["action"]=="changed_text":return loc.inner_text()
+                if s["action"] in ("changed_text","unchanged_text"):return loc.inner_text()
                 return loc.evaluate("""el=>{
                   if(!(el instanceof HTMLCanvasElement)||el.width*el.height>4000000)throw Error('Unsupported canvas');
                   const c=el.getContext('2d');if(!c)throw Error('Requires 2D context');
@@ -246,7 +266,39 @@ def run_cases(browser,route,url,cases):
             if visual:
                 if not 1<=len(steps)<=5:raise ValueError("Invalid visual sequence")
                 capture("start")
-            before={i:sample(s) for i,s in enumerate(steps) if s["action"] in ("changed_canvas","changed_text")}
+            # Legacy scenarios compare to the fresh page. An explicit reference
+            # is sampled immediately before the named, earlier action instead.
+            before={}
+            anchors={}
+            diagnostic={}
+            diagnostic_samples={}
+            stable={}
+            def observe_stability(index):
+                for target,record in stable.items():
+                    if target<=index or record["changed"]:continue
+                    record["samples"]+=1
+                    record["changed"]=sample(steps[target])!=before[target]
+            actions=("click","key","fill","select","hover","advance","wait")
+            for i,s in enumerate(steps):
+                ref=s.get("before_step",0)
+                if type(ref)!=int or ref<0 or (ref and (ref>i or s["action"] not in ("changed_canvas","changed_text","unchanged_canvas","unchanged_text")
+                        or steps[ref-1]["action"] not in actions)):
+                    raise qa_decision.TestError("Invalid change comparison reference")
+                if s["action"] not in ("changed_canvas","changed_text","unchanged_canvas","unchanged_text"):continue
+                if s["action"].startswith("unchanged_"):
+                    if s.get("timeout_ms") or s.get("value") or not any(
+                            x["action"] in actions and (x["action"]!="wait" or int(x["value"])>0)
+                            for x in steps[max(0,ref-1):i]):
+                        raise qa_decision.TestError("Stability needs an action or positive wait, no timeout or value")
+                if ref:
+                    anchors.setdefault(ref-1,[]).append(i)
+                else:
+                    before[i]=sample(s)
+                    # Extra read-only evidence for old generated text checks.
+                    # Never use this observation to pass the legacy assertion.
+                    if s["action"]=="changed_text":
+                        last=next((j for j in range(i-1,-1,-1) if steps[j]["action"] in actions[:-2]),None)
+                        if last is not None:diagnostic.setdefault(last,[]).append(i)
             for i,s in enumerate(steps):
                 if time.monotonic()>deadline:raise ValueError("Browser time budget exceeded")
                 a=s["action"]; v=s.get("value","")
@@ -255,9 +307,33 @@ def run_cases(browser,route,url,cases):
                 scroll_evidence=None
                 event=dict(step=i+1,action=a,selector=s.get("selector",""),status="INCOMPLETE")
                 row["trace"].append(event)
+                for target in anchors.get(i,[]):
+                    before[target]=sample(steps[target])
+                for target in (list(before) if i==0 else anchors.get(i,[])):
+                    if steps[target]["action"].startswith("unchanged_"):
+                        stable[target]=dict(samples=1,changed=False)
+                for target in diagnostic.get(i,[]):
+                    try:
+                        loc=locate(steps[target])
+                        if loc.count()==1:
+                            diagnostic_samples[target]=(i+1,sample(steps[target]))
+                    except Exception:
+                        # Diagnostics do not change the result of a legacy check.
+                        pass
                 if a=="manual":raise ValueError("Manual check required")
-                if a=="advance":sim.advance(qa_clock.duration(v))
-                elif a=="wait":sim.advance(min(int(v),45000))
+                if a in ("advance","wait"):
+                    duration=qa_clock.duration(v) if a=="advance" else min(int(v),45000)
+                    if a=="advance" and s.get("until_loss"):
+                        qa_clock.observe_loss(page,sim,duration,event,lambda: observe_stability(i))
+                    elif any(target>i for target in stable):
+                        interval=max(100,(duration+19)//20)
+                        while duration:
+                            sim.check()
+                            delta=min(interval,duration)
+                            sim.advance(delta)
+                            duration-=delta
+                            observe_stability(i)
+                    else:sim.advance(duration)
                 elif a=="key":page.keyboard.press(v)
                 elif a=="fill":locate(s).fill(v)
                 elif a=="select":locate(s).select_option(value=v)
@@ -325,7 +401,7 @@ def run_cases(browser,route,url,cases):
                             visible=present and loc.is_visible()
                             ok=visible
                             actual="visible" if visible else "hidden" if present else "missing"
-                        if a not in qa_decision.COLLECTION_ACTIONS and visible:
+                        if a not in qa_decision.COLLECTION_ACTIONS and (visible or (a=="unchanged_text" and s.get("include_hidden") and present)):
                             if a in ("text","exact_text"):
                                 actual=loc.inner_text()
                                 if a=="exact_text":ok=actual.strip()==v.strip()
@@ -350,9 +426,22 @@ def run_cases(browser,route,url,cases):
                                 actual=f"{number:.3f}"
                             elif a=="drawn":
                                 ok=sample(s)[1];actual="drawn" if ok else "uniform"
-                            elif a in ("changed_canvas","changed_text"):
+                            elif a in ("changed_canvas","changed_text","unchanged_canvas","unchanged_text"):
                                 now=sample(s);ok=now!=before[i]
-                                actual=now if a=="changed_text" else ("changed" if ok else "unchanged")
+                                event["before_step"]=s.get("before_step",0)
+                                if i in diagnostic_samples:
+                                    anchor,previous=diagnostic_samples[i]
+                                    event["action_comparison"]=dict(before_step=anchor,changed=now!=previous,
+                                                                    fresh_page_changed=ok)
+                                if i in stable:
+                                    ok=not (ok or stable[i]["changed"])
+                                    event.update(samples=stable[i]["samples"]+1,changed=not ok)
+                                    if a=="unchanged_text":
+                                        event["sampled_text"]=(now[1] if s.get("include_hidden") else now)[:240]
+                                    if a=="unchanged_text" and s.get("include_hidden"):
+                                        event.update(source="DOM text and visibility",visible=now[0])
+                                    actual="unchanged" if ok else "changed"
+                                else:actual=now if a=="changed_text" else ("changed" if ok else "unchanged")
                             elif a!="visible":raise ValueError("Unsupported assertion")
                         event["observed"]=actual[:160]
                         if ok:break
@@ -365,6 +454,7 @@ def run_cases(browser,route,url,cases):
                             sim.advance(delta)
                             remaining-=delta
                         else:page.wait_for_timeout(100)
+                if a in actions[:-2]:observe_stability(i)
                 event.update(status="OK",ms=round(1000*(time.monotonic()-step_start)),**sim.stamp())
                 if visual:
                     capture(s,pre_click)

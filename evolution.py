@@ -20,8 +20,13 @@ def oversized(t):
 def split(b,state,tickets,n,progress,reason):
     import developer as d,workspace_tasks as wt
     t=tickets[n-1]
-    if (not b.auto_split or not writable(t) or b.cards or len(d.manual_steps(b.prompt) or [])>1
+    import workspace_plan
+    if (not b.auto_split or not writable(t) or b.cards
         or len(tickets)>=12 or state.get("split_calls",0)>=2):return False
+    try:
+        if workspace_plan.parse(b.prompt):return False
+    except ValueError:
+        return False  # Preserve older, already queued briefs.
     state["split_calls"]=state.get("split_calls",0)+1
     t["split_tried"]=True
     slot="architect" if b.architect else "manager" if b.manager else "model"

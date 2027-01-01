@@ -22,6 +22,24 @@ class ExternalModels(unittest.TestCase):
                          options=dict(num_predict=100), format={"type": "object"})
 
     @patch("external_models.httpx.post")
+    def test_non_text_gemini_is_not_selectable_or_called(self, post):
+        tts=provider.GEMINI+"gemini-3.8-flash-lite-tts"
+        text=provider.GEMINI+"gemini-flash"
+        os.environ["FARM_GEMINI_MODELS"]="gemini-3.8-flash-lite-tts,gemini-flash"
+        with patch.object(provider,"saved_models",return_value=[tts]):
+            self.assertNotIn(tts,provider.models())
+            self.assertIn(text,provider.models())
+            with self.assertRaises(provider.ProviderFailure):
+                provider.chat(dict(self.args,model=tts),5)
+        import delegation
+        import farm_team
+        cfg=SimpleNamespace(manager=tts,zero_budget=False,fallbacks={})
+        self.assertEqual(delegation.available(cfg,{},[tts,text]),[text])
+        with self.assertRaisesRegex(ValueError,"text-generation"):
+            farm_team.validate(cfg,[tts,text])
+        post.assert_not_called()
+
+    @patch("external_models.httpx.post")
     def test_worker(self, post):
         post.return_value = httpx.Response(200, json={
             "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],

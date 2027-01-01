@@ -95,6 +95,18 @@ class ForemanTests(unittest.TestCase):
         self.assertEqual(result[0],"dev2")
         self.assertEqual(self.t["foreman_decisions"][0]["action"],key)
 
+    def test_invalid_delegated_draft_offers_different_planner(self):
+        self.t["qa_strategy"]=dict(action="delegate_plan",model="dev2",slot="alternate",candidate="fp")
+        self.t["qa_rejected_draft"]=dict(cases=[],reasons=["Missing assertion"])
+        def choose(b,state,t,scope,evidence,options,*args,**kwargs):
+            self.assertNotIn("delegate_plan_alternate",options)
+            self.assertIn("delegate_plan_model",options)
+            self.assertIn("replan",options)
+            return dict(action="replan",reason="Use a different planner",manager="chief",incident="new")
+        with patch.object(fc,"choose",side_effect=choose), patch("model_rescue.developers",return_value=["dev2"]):
+            self.assertTrue(fc.qa_recover(self.b,self.state,self.t,1,tq.InvalidDraft("Bad draft"),
+                                          lambda *a:None,3,"",[]))
+
     def test_qa_replan_does_not_replace_saved_scenario_or_candidate(self):
         current=dict(name="[T1] Current",steps=[dict(action="css",selector=".hero",value="color=red")])
         old=dict(name="Saved",steps=[dict(action="visible",selector="body")])
@@ -107,6 +119,14 @@ class ForemanTests(unittest.TestCase):
         self.assertEqual(self.t["qa_strategy"]["case"],current["name"])
         self.assertFalse(fc.qa_recover(self.b,self.state,self.t,1,tq.DisputedTest(old,"saved"),lambda *a:None,3,"",[]))
         self.assertNotIn(old["name"],self.t["invalid_browser"])
+
+    def test_incomplete_plan_does_not_blacklist_status_text(self):
+        case=dict(name="[T1] Idle",steps=[dict(action="text",selector="#status",value="Ready")])
+        self.state.update(qa_previous=0,qa_cases=[case],qa_bindings={case["name"]:self.t["task"]})
+        self.t["invalid_browser"]={case["name"]:"Missing canvas evidence"}
+        self.answer("replan")
+        self.assertTrue(fc.qa_recover(self.b,self.state,self.t,1,tq.InvalidDraft("Incomplete evidence"),lambda *a:None,3,"",[]))
+        self.assertNotIn("ready",self.t.get("rejected_expectations",[]))
 
     def test_pause_keeps_checkpoint(self):
         self.answer("pause")

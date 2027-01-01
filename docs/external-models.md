@@ -64,7 +64,7 @@ FARM_GEMINI_MODELS=replace-with-model-id
 
 Drain active jobs, then run `docker compose up -d --build api worker`. Refresh Developer and choose **Google Gemini** for a role. Start with one small, non-sensitive task. Monitor usage and quotas in Google AI Studio. To disable Gemini, drain jobs, disable saved Gemini selections in Models, clear both Gemini entries and recreate the services.
 
-The worker uses [Google's Chat Completions endpoint](https://ai.google.dev/gemini-api/docs/openai) with max_tokens. No OpenAI key or custom URL is needed. The generic provider settings below do not affect Gemini. API clients should use the exact alias returned by GET /developer/models (gemini-api:: followed by the model ID). Choose a model supporting JSON Schema output for structured tasks and image input for visual QA. Test each workflow because supported schemas and model limits vary.
+The worker uses [Google's Chat Completions endpoint](https://ai.google.dev/gemini-api/docs/openai) with max_tokens. No OpenAI key or custom URL is needed. The generic provider settings below do not affect Gemini. API clients should use the exact alias returned by GET /developer/models (gemini-api:: followed by the model ID). Known Gemini TTS, embedding, native-audio and media-generation IDs are excluded from coding roles even if discovery advertises generateContent. Replace any such model in a saved build before resuming. Choose a model supporting JSON Schema output for structured tasks and image input for visual QA. Test each workflow because supported schemas and model limits vary.
 
 ## Other Chat Completions providers
 

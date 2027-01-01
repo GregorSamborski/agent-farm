@@ -4,11 +4,32 @@ Releases are listed newest first. Each heading uses the version reported by the 
 
 ## Unreleased - Clean installation and repository maintenance
 
+- Normalize JavaScript worker observation messages from JSON text or structured data, validate their schema, and report baseline or candidate probe failures separately.
+- Require direct measurements for explicit JavaScript constructor assertions and pause inconclusive checks before developer repair.
+- Preview ordered workspace briefs and preserve 2 to 12 numbered tasks with nested details through assignment and recovery.
+- Save and restore Developer team selections locally or reuse roles from a prior build without replacing project inputs.
+- Measure a positive Lives counter through zero before checking the Game Over overlay in supported generated loss scenarios. Keep ordinary clock behavior unchanged.
+- Parse staged JavaScript before saving candidates. Recheck existing generated browser scenarios before autonomous edits and stop repeated syntax failures.
+
 - Remove obsolete patch delivery files from the application repository.
 - Name recent regression modules by feature and include visual section checks in normal test discovery.
 - Separate contributor CI from live installation smoke checks; support isolated database, memory and host ports for disposable installations.
 - Refresh the five historical recovery scenarios to exercise retained candidates, explicit recovery delegation, fresh review and failure preservation.
-- Keep existing runtime behaviour and version unchanged.
+- Preserve original version during repository cleanup.
+- Reject generated selectors whose element type contradicts staged DOM evidence. Recover unverified paired interaction timeouts by replanning the unfinished case, and require a point-specific canvas interaction plus an outcome assertion for explicit tower placement goals.
+- Preserve sampled idle proof through QA recovery; archive an unsupported absolute status snapshot only after the actual relative proof succeeds. Audit explicit relative idle contracts against complete measured browser traces, not guessed counter values.
+- Show persisted execution messages in the Developer log. Maintain live request timing and the previous response during long waits without exposing thinking.
+- Support explicit hidden DOM-text stability observations for generated idle QA when baseline and candidate both report a visibility gap. Preserve original evidence and rerun checks.
+- Reject generated stability action names used as literal text. Require explicit timed idle observations and the specified post-click checks before sending generated QA to the developer. Resume unaccepted malformed action/value drafts without discarding protected evidence.
+- Add opt-in live model output and the latest actual Chromium screenshot above Developer progress, using bounded expiring Redis snapshots and the existing local streaming transport. Keep raw output out of saved build history.
+- Resume older staged checkpoints by archiving unverified generated CSS DOM-text drafts and planning fresh QA against the current candidate. Preserve accepted, saved and operator checks.
+- Add sampled text and canvas stability assertions. Keep incomplete coverage separate from disputed expected values.
+- Compile new autonomous workspace QA scenarios against staged source and observed controls, preserving saved regression cases and independent acceptance criteria. Route unsupported new selector guesses to QA replanning.
+- Support explicit action-relative change assertions with `before_step`; keep legacy fresh-page comparisons unchanged. Retry a disputed generated text check only with consistent browser evidence.
+- Carry the original user request through single-ticket autonomous planning, QA and acceptance. Reassess coverage once when restoring an older checkpoint.
+- Recover a generated browser scenario once by replaying a passing sibling's observed setup; preserve every original assertion and rerun acceptance.
+- Avoid immediate repeated QA planner delegation and include retained scenarios in targeted replans.
+- Exclude known Gemini speech, embedding and media models from text-generation roles.
 
 ## 0.32.3 - Bounded acceptance context
 

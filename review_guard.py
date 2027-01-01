@@ -25,6 +25,7 @@ class Ruling(Response):
 class Check(BaseModel):
     proven:bool
     reason:str=Field(min_length=4,max_length=300)
+    before_step:int=Field(default=0,ge=0,le=12)
 
 class Audit(BaseModel):
     checks:list[Check]
@@ -66,7 +67,7 @@ def ask(cfg,kind,msg,data):
 
 def review(cfg,data,src):
     import developer as d
-    msg="Review only current requirements. Give each reproducible blocker a defect with path and exact quote of the offending code. Return empty findings if none. Put speculative issues in suggestions."
+    msg="Review only current requirements, including the complete user_contract when present. Give each reproducible blocker a defect with path and exact quote of the offending code. Return empty findings if none. Put speculative issues in suggestions."
     import recovery
 
     def request(prompt):
@@ -142,7 +143,17 @@ def coverage(cfg,msg,data,log):
 
 def audit(b,state,progress):
     rows=state["qa_results"]
-    pairs=[(case,row) for case,row in zip(state["qa_cases"],rows) if row["status"]=="PASS"]
+    import qa_semantics
+    by_task={t["task"]:t for t in state.get("tickets",[])}
+    pairs=[]
+    for case,row in zip(state["qa_cases"],rows):
+        if row["status"]!="PASS":continue
+        ticket=by_task.get(state.get("qa_bindings",{}).get(case["name"]))
+        if (ticket and not ticket.get("operator_qa") and not ticket.get("visual_goal")
+                and qa_semantics.idle_trace_proves(case,ticket,row)):
+            state["log"].append("QA · mechanically verified sampled idle contract · "+case["name"])
+            continue
+        pairs.append((case,row))
     if not pairs:return []
     slot="qa_model" if b.qa_model else "manager" if b.manager else "model"
     actor=getattr(b,slot)
@@ -153,17 +164,17 @@ def audit(b,state,progress):
         group=pairs[i:i+6]
         by_task={t["task"]:t for t in state.get("tickets",[])}
         cases=[]
-        for case,_ in group:
+        for case,row in group:
             ticket=by_task.get(state.get("qa_bindings",{}).get(case["name"]))
             if ticket:
-                case=dict(case,task=ticket["task"],acceptance=ticket["check"],
+                case=dict(case,task=ticket["task"],acceptance=ticket.get("user_contract",ticket["check"]),
                           separate_frame_review=ticket.get("visual_goal"))
-            cases.append(case)
+            cases.append(dict(case,trace=row.get("trace",[])))
         result=coverage(cfg,
             "Does passing each scenario prove its named goal in the context of its own task and acceptance? "
             "Assess only the scenario's contribution. For separate_frame_review evaluate canvas activity "
             "as smoke only, never as evidence of appearance. Visibility alone cannot prove state changes "
-            "or internal values. Accept visibility for visibility goals. Explain missing observations.",
+            "or internal values. Accept visibility for visibility goals. Chromium implements unchanged_text and unchanged_canvas, including sampled wait and post-click checks. Inspect the trace; do not invent absolute counter values for relative stability. Explain missing observations.",
             dict(brief=b.prompt,cases=cases),state["log"])
         for (_,row),check in zip(group,result.checks):
             if not check.proven:
@@ -185,7 +196,7 @@ def audit_combined(b,state,ticket,browser_checks,pairs,findings,progress):
                  frames=r.get("frames",[]),covers_target=r.get("covers_target"),
                  evidence=r.get("evidence","")[:1600]) for r in findings]
     # The independent reviewer gets only text evidence, never screenshot bytes.
-    packet=dict(brief=b.prompt,cases=[dict(task=ticket["task"],acceptance=ticket["check"],
+    packet=dict(brief=b.prompt,cases=[dict(task=ticket["task"],acceptance=ticket.get("user_contract",ticket["check"]),
                          browser_checks=browser_checks,visual_findings=visual)])
     result=coverage(cfg,
         "Evaluate the ENTIRE ticket acceptance using the union of current passed browser assertions "

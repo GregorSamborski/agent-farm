@@ -92,6 +92,16 @@ main>*{min-width:0}
  main :is(article,form,details,summary){overflow-wrap:anywhere}
  main:has(#sideData[hidden])>div:first-child{order:-3}
 }
+
+.livePanel{border:1px solid #344152;border-radius:12px;padding:12px;margin:12px 0;background:#10151d}
+.liveGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;align-items:start}
+.liveGrid>div{min-width:0}.livePanel h3{margin:0 0 6px;font-size:14px}.livePanel small{margin:4px 0}
+.executionLog pre{max-height:420px;overflow:auto}
+.livePanel label{display:flex;align-items:center;gap:7px;margin:5px 0}.livePanel pre{height:240px;max-height:240px;overflow:auto;margin:8px 0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.livePanel .liveImageButton{display:block;width:100%;padding:0;line-height:0;border-radius:8px;overflow:hidden}
+.livePanel .liveImageButton img{display:block;width:100%;max-height:240px;object-fit:contain;background:#10171b}
+#livePreviewDialog{width:min(96vw,1280px);max-width:96vw;max-height:90vh;background:#10171b;color:#eaf1f3;border:1px solid #3a5057;border-radius:12px;padding:12px}
+#livePreviewDialog::backdrop{background:#000b}#livePreviewDialog img{display:block;max-height:78vh;object-fit:contain}
 </style>
 <div class="row"><h1>Developer</h1><a href="/workspace">Workspaces</a><span>Web · Python CLI</span></div>
 <div id="error" role="alert"></div>
@@ -105,16 +115,21 @@ main>*{min-width:0}
 <label for="kind">Project type</label><select id="kind"><option value="web">Web · HTML / CSS / JS</option><option value="python">Python CLI · unittest</option></select>
 <label for="name">Project name</label><input id="name" maxlength="80" required placeholder="Orbit runner">
 <label for="prompt">Brief or requested changes</label><textarea id="prompt" maxlength="2500" minlength="3" required placeholder="Describe the interface, controls and expected behaviour."></textarea>
+<div id="previewArea" hidden><button type="button" id="previewPlan">Preview tasks</button>
+<small id="previewNote" role="status"></small><ol id="previewSteps"></ol></div>
 <details id="draftBoard" hidden><summary>Workspace backlog</summary>
 <small>Optional. Add up to 12 ordered cards to replace automatic planning. TEST, REVIEW and DIAGNOSE are read-only. The brief remains the overall goal.</small>
 <div id="draftCards"></div><button id="newCard" type="button">+ Card</button>
 <small>Drafts store the brief and cards in this browser only. Avoid secrets.</small>
 <button type="button" id="saveBoard">Save draft</button> <button type="button" id="loadBoard">Load</button> <button type="button" id="forgetBoard">Delete draft</button><small id="boardMsg"></small></details>
-</section><section id="teamPane" hidden><div id="project-manager">
+</section><section id="teamPane" hidden>
+<div class="row"><button id="loadLastTeam" type="button">Load last team</button><button id="saveTeam" type="button">Save team</button></div>
+<small id="teamMessage" role="status">Last submitted team in this browser. Your brief and source stay unchanged.</small>
+<div id="project-manager">
 <label for="manager">Foreman (Sztygar) · Project Manager</label><select id="manager"><option value="">Off · standard planning</option></select>
 <label for="manager_backup">Workspace foreman backup</label><select id="manager_backup"><option value="">Auto · local team</option></select>
 <small>On external provider failure the local backup takes over during cooldown. Auto prefers the reviewer, then the diagnostician, then other local team members.</small>
-<small>The foreman assigns tasks and checks each result. A numbered list of 2 to 6 lines fixes the order. The manager never edits files.</small>
+<small>The foreman assigns tasks and checks each result. For workspaces, number 2 to 12 tasks in order. Indent details under each task. The manager never edits files.</small>
 </div>
 <div id="chains"></div>
 <label for="model">Developer model</label><select required id="model"></select>
@@ -208,6 +223,7 @@ main>*{min-width:0}
 <details open><summary>Build settings</summary><div id="sideSettings"></div></details>
 <details><summary>Brief &amp; instructions</summary><p id="sidePrompt"></p><p id="sideRules"></p></details>
 </div></aside></main>
+<dialog id="livePreviewDialog"><div class="row"><b id="livePreviewTitle">Chromium preview</b><button id="livePreviewClose" type="button">Close</button></div><img id="livePreviewBig" alt="Captured Chromium preview"></dialog>
 <script>
 const foremanLabel='Foreman (Sztygar)';
 const roleLabel=role=>['Manager','manager','Sztygar'].includes(role)?foremanLabel:role;
@@ -226,7 +242,26 @@ async function request(path,data){const r=await fetch(path,data?{method:'POST',h
  return v}
 function error(e){$('error').textContent=e.message}
 let draftCards=[];
+let previewRevision=0;
+function resetPreview(){
+ previewRevision++;
+ $('previewSteps').replaceChildren();$('previewNote').textContent='';
+}
+$('prompt').addEventListener('input',resetPreview);
+$('previewPlan').onclick=async()=>{
+ resetPreview();
+ const revision=previewRevision;
+ try{
+  const steps=draftCards.length?draftCards.map(c=>c.task):
+   (await request('/developer/plan-preview',{prompt:$('prompt').value})).steps;
+  if(revision!==previewRevision)return;
+  $('previewNote').textContent=steps.length?steps.length+' ordered tasks'+(draftCards.length?' from cards':' from brief'):
+   'Automatic planning at build time. Number 2 to 12 tasks to set the order.';
+  for(const step of steps)add($('previewSteps'),'li',step);
+ }catch(e){if(revision===previewRevision)$('previewNote').textContent=e.message}
+};
 function drawCards(){
+ resetPreview();
  const box=$('draftCards');box.replaceChildren();
  $('newCard').disabled=draftCards.length>=12;
  draftCards.forEach((card,i)=>{
@@ -244,7 +279,7 @@ function drawCards(){
   for(const [field,title] of [['task','Task'],['check','Acceptance criterion']]){
    const label=add(row,'label',title),input=add(label,'input','');
    input.value=card[field];input.maxLength=400;input.required=true;
-   input.oninput=()=>card[field]=input.value
+   input.oninput=()=>{card[field]=input.value;resetPreview()}
   }
  })
 }
@@ -388,6 +423,7 @@ function wsView(){
  if($('draftBoard').dataset.ws!==$('workspace').value){
   draftCards=[];drawCards();$('boardMsg').textContent='';$('draftBoard').dataset.ws=$('workspace').value
  }
+ $('previewArea').hidden=!active;resetPreview();
  $('wsHint').hidden=!active;
  $('recoverySettings').hidden=!active;
  $('kind').hidden=active;document.querySelector('label[for="kind"]').hidden=active;
@@ -602,6 +638,70 @@ function restore(r){
  votes().forEach(x=>x.checked=(r.panel||[]).includes(x.value));
  teamView();restoreThinking(r);applyBudget();if(modelsReady)restorePending=null
 }
+const teamKey='agentFarm.lastTeam.v1';
+const teamSlots=[...Object.keys(roleDefaults),'manager_backup','vision_model'];
+function teamSnapshot(b){
+ const names=list=>Array.isArray(list)?list.filter(x=>typeof x==='string'&&x):[];
+ const team={thinking:{},fallbacks:{},panel:names(b.panel),zero_budget:b.zero_budget===true};
+ for(const id of teamSlots){
+  team[id]=typeof b[id]==='string'?b[id]:'';
+  const mode=b.thinking?.[id];
+  if(typeof mode==='string'&&['on','off','auto','low','medium','high'].includes(mode))team.thinking[id]=mode;
+ }
+ for(const id of ['developer','manager','reviewer','diagnostician','architect','qa_model']){
+  const list=names(b.fallbacks?.[id]).slice(0,5);
+  if(list.length)team.fallbacks[id]=list;
+ }
+ for(const id of ['automatic_qa','visual_qa'])if(typeof b[id]==='boolean')team[id]=b[id];
+ return team;
+}
+function rememberTeam(b){
+ if(!b.model||b.audit)return false;
+ try{localStorage.setItem(teamKey,JSON.stringify(teamSnapshot(b)));return true}catch{return false}
+}
+function useTeam(source){
+ setupPane('teamPane');
+ const msg=$('teamMessage');
+ if(!modelsReady||!catalog){msg.textContent='Wait for the model list and try again.';return}
+ if(!source?.model||typeof source.model!=='string'){msg.textContent='No saved team in this browser yet. Use team on a previous build.';return}
+ if($('audit').checked){msg.textContent='Exit audit mode before loading a team.';return}
+ const b=teamSnapshot(source),missing=new Set();
+ if(b.zero_budget||catalog.zero_budget)$('zeroBudget').checked=true;
+ applyBudget();
+ const allowed=new Set([...catalog.models,...($('zeroBudget').checked?catalog.free_external:catalog.external)]
+   .filter(m=>!$('zeroBudget').checked||!/(?:-cloud|:cloud)$/.test(m)));
+ const available=m=>{if(allowed.has(m))return true;missing.add(m);return false};
+ for(const id of teamSlots){
+  const m=b[id];
+  const ok=m&&[...$(id).options].some(o=>o.value===m&&!o.disabled&&!o.hidden)
+    &&(id==='vision_model'?catalog.vision?.includes(m):allowed.has(m));
+  if(m&&!ok)missing.add(id+' ('+m+')');
+  $(id).value=ok?m:'';
+ }
+ const panel=$('workspace').value?[]:b.panel.filter(available);
+ $('multi').checked=!!panel.length;$('multi').onchange();
+ votes().forEach(x=>x.checked=!x.disabled&&panel.includes(x.value));
+ for(const role of Object.keys(b.fallbacks)){
+  b.fallbacks[role]=b.fallbacks[role].filter(available);
+  if(!b.fallbacks[role].length)delete b.fallbacks[role];
+ }
+ showChains(b.fallbacks);
+ if($('kind').value==='web'){
+  if(b.automatic_qa!=null)$('automaticQA').checked=b.automatic_qa;
+  if(b.visual_qa!=null)$('visualQA').checked=b.visual_qa&&!!$('vision_model').value;
+ }
+ teamView();restoreThinking(b);applyBudget();
+ msg.textContent=missing.size?'Unavailable or blocked, skipped: '+[...missing].join(', ')+'. Review roles before building.':
+  'Team loaded. Review roles before building.';
+ $('loadLastTeam').scrollIntoView({block:'nearest'});
+}
+$('loadLastTeam').onclick=()=>{
+ try{useTeam(JSON.parse(localStorage.getItem(teamKey)||'null'))}
+ catch{$('teamMessage').textContent='Could not load the saved team.'}
+};
+$('saveTeam').onclick=()=>{
+ $('teamMessage').textContent=modelsReady&&rememberTeam(readBrief())?'Team saved in this browser.':'Could not save. Check the developer selection and browser storage.';
+};
 function readBrief(){
  const panel=!$('team').hidden&&$('multi').checked?votes().filter(x=>x.checked&&x.value!==$('reviewer').value).map(x=>x.value):[];
  let b={rescue_pool:$('rescuePool').value,zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.fallbacks=b.workspace?order:{};b.manager_backup=b.workspace&&b.manager?$('manager_backup').value:'';b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;b.vision_model=b.visual_qa?$('vision_model').value:'';return b
@@ -617,7 +717,7 @@ async function importBase(){
 $('importBtn').onclick=async()=>{try{$('submit').disabled=$('importBtn').disabled=true;await importBase()}catch(e){error(e)}finally{$('submit').disabled=$('importBtn').disabled=false}};
 $('form').onsubmit=async e=>{e.preventDefault();$('submit').disabled=$('importBtn').disabled=true;
 try{if($('importFiles').files.length)await importBase();let b=readBrief();if(b.audit&&(!parentId||!b.reviewer))throw Error('Choose a project version and reviewer first');
-key=(await request('/projects',b)).id;last='';$('error').textContent='';clearForm();refresh()}catch(e){error(e)}finally{$('submit').disabled=$('importBtn').disabled=false}};
+key=(await request('/projects',b)).id;rememberTeam(b);last='';$('error').textContent='';clearForm();refresh()}catch(e){error(e)}finally{$('submit').disabled=$('importBtn').disabled=false}};
 let renderedId='',renderedText='';
 function checkpointPanel(panel,t,r){
  const cp=r.workspace_checkpoint, index=(r.tickets||[]).findIndex(x=>x.status!=='done');
@@ -909,11 +1009,130 @@ $('followCancel').onclick=resetFollow;
 $('followPause').onclick=()=>followSend(followData.paused?'resume':'pause');
 setInterval(()=>{if($('follow').open&&developerVisible())followLoad()},5000);
 
+// Live snapshots are separate from regular build polling and never archived in result.
+let liveView=null,liveBusy=false;
+const jpeg=image=>typeof image==='string'&&image.startsWith('/9j/');
+function savedLivePreview(r){
+ const frame=(r.visual_frames||[]).filter(f=>jpeg(f.image)).at(-1);
+ const failure=Object.values(r.qa_failure_frames||{}).filter(jpeg).at(-1);
+ const image=frame?.image||failure||(jpeg(r.after)?r.after:jpeg(r.image)?r.image:null);
+ return image?{image,label:'Saved Chromium preview',id:''}:null;
+}
+function renderLivePanel(o,t,r){
+ const attempt=t.attempts??0, running=t.status==='running';
+ if(!liveView||liveView.key!==t.id||liveView.attempt!==attempt){
+  // Never reuse another build's output or watcher preference.
+  liveView={key:t.id,attempt,want:false,sent:false,renew:0,running,fetched:false,
+            auto:true,scroll:0,output:null,lastOutput:null,preview:savedLivePreview(r),message:''};
+  if($('livePreviewDialog').open)$('livePreviewDialog').close();
+ }else{
+  if(liveView.running!==running)liveView.fetched=false;
+  liveView.running=running;
+  liveView.preview??=savedLivePreview(r);
+ }
+ const v=liveView;
+ const panel=add(o,'section','','livePanel');
+ const grid=add(panel,'div','','liveGrid');
+ const left=add(grid,'div','');add(left,'h3','Live Output');
+ const choice=add(left,'label','');const toggle=add(choice,'input','');toggle.type='checkbox';
+ toggle.id='liveWatch';toggle.checked=v.want;toggle.disabled=!running&&!v.want;
+ choice.append(document.createTextNode('Enable live output'));
+ toggle.onchange=()=>{
+  v.want=toggle.checked;v.message='';v.fetched=false;
+  if(!v.want){v.output=null;v.lastOutput=null;}
+  paintLive();pollLive()
+ };
+ const hint=add(left,'small','Output may contain private code. Shared on your LAN while enabled.');
+ const status=add(left,'small','');status.id='liveModelStatus';status.setAttribute('role','status');
+ const pre=add(left,'pre','');pre.id='liveText';pre.tabIndex=0;
+ const scroll=add(left,'label','');const follow=add(scroll,'input','');follow.type='checkbox';follow.checked=v.auto;
+ scroll.append(document.createTextNode('Auto-scroll'));
+ follow.onchange=()=>{v.auto=follow.checked;v.scroll=pre.scrollTop;paintLive()};
+ pre.onscroll=()=>{if(!v.auto)v.scroll=pre.scrollTop};
+ if((r.kind||t.selected_team?.kind)!=='python'||v.preview){
+  const right=add(grid,'div','');add(right,'h3','Latest Chromium preview');
+  const msg=add(right,'small','Waiting for a browser capture.');msg.id='liveFrameStatus';
+  const btn=add(right,'button','','liveImageButton');btn.id='liveFrame';btn.type='button';btn.hidden=true;
+  const img=add(btn,'img','');img.alt='Latest captured Chromium frame';img.id='liveFrameImage';
+  btn.setAttribute('aria-label','Enlarge Chromium preview');
+  btn.onclick=()=>{
+   if(!v.preview)return;
+   $('livePreviewTitle').textContent=v.preview.label;
+   $('livePreviewBig').src='data:image/jpeg;base64,'+v.preview.image;
+   $('livePreviewDialog').showModal()
+  };
+ }
+ paintLive();pollLive()
+}
+function paintLive(){
+ const v=liveView,pre=$('liveText'),status=$('liveModelStatus');
+ if(!v||!pre||!status)return;
+ const x=v.want?v.output:null;
+ const labels={waiting:'Waiting for model',generating:'Generating',received:'Response received (not verified)',error:'Request failed'};
+ status.textContent=x?[x.model,roleLabel(x.role),!v.running&&['waiting','generating'].includes(x.phase)?'Last observed before build stopped':labels[x.phase]||x.phase,
+    x.streamed?'Local stream':'Buffered response',x.tokens_per_second!=null?x.tokens_per_second+' tok/s':'',
+    x.tokens!=null?x.tokens+' tokens':x.chars?x.chars+' chars':'',x.elapsed!=null?x.elapsed+' s':''].filter(Boolean).join(' · '):
+    v.message||(v.want?'Waiting for the next model request.':v.running?'Live output is off.':'No active model request.');
+ const previous=v.want&&!x?.text?v.lastOutput:null;
+ const display=previous||x;
+ const raw=display?(display.text||display.note||'Waiting for generated content...'):'';
+ const prefix=previous?'[Previous response · '+previous.model+']\n':'';
+ const value=prefix+(display&&display.chars>(display.text||'').length?'[Earlier output omitted]\n'+raw:raw);
+ if(pre.textContent!==value)pre.textContent=value;
+ pre.hidden=!v.want;
+ if(v.auto)pre.scrollTop=pre.scrollHeight;else pre.scrollTop=v.scroll;
+ const btn=$('liveFrame'),img=$('liveFrameImage'),msg=$('liveFrameStatus');
+ if(btn&&img&&msg&&v.preview&&jpeg(v.preview.image)){
+  const src='data:image/jpeg;base64,'+v.preview.image;
+  if(img.getAttribute('src')!==src)img.src=src;
+  btn.hidden=false;msg.textContent=[v.preview.label,v.preview.actor,
+    v.preview.captured?new Date(v.preview.captured*1000).toLocaleTimeString():''].filter(Boolean).join(' · ');
+ }
+}
+async function pollLive(){
+ const v=liveView;
+ if(!v||v.key!==key||!developerVisible()||liveBusy||(!v.running&&v.fetched&&v.want===v.sent))return;
+ liveBusy=true;
+ try{
+  const path='/projects/'+encodeURIComponent(v.key)+'/live?preview_id='+encodeURIComponent(v.preview?.id||'');
+  const desired=v.want,change=desired!==v.sent, renew=desired&&v.running&&Date.now()-v.renew>8000;
+  const data=await request(path,change||renew?{enabled:desired,attempt:v.attempt}:undefined);
+  if(liveView!==v||key!==v.key||data.attempt!==v.attempt)return;
+  if(change||renew){v.sent=desired;v.renew=Date.now()}
+  v.fetched=true;
+  if(data.preview&&jpeg(data.preview.image))v.preview=data.preview;
+  if(v.want&&data.enabled){
+   v.output=data.output;v.lastOutput=data.last||null;v.message='';
+   if(data.output?.phase==='received'&&data.output.text)v.lastOutput=data.output;
+  }
+  else if(v.want){v.output=null;v.lastOutput=null;v.sent=false;v.message=v.running?'Live viewer unavailable or expired. Retrying.':'Live viewer expired.'}
+  if(!v.want){v.output=null;v.lastOutput=null;}
+  paintLive()
+ }catch(e){
+  if(liveView===v){v.message='Live viewer unavailable. Build continues.';paintLive()}
+ }finally{liveBusy=false}
+}
+$('livePreviewClose').onclick=()=>$('livePreviewDialog').close();
+$('livePreviewDialog').addEventListener('close',()=>$('livePreviewBig').removeAttribute('src'));
+setInterval(pollLive,1500);
+
+function renderExecutionLog(o,r){
+ const lines=Array.isArray(r.log)?r.log.filter(v=>typeof v==='string'):[];
+ const events=Array.isArray(r.events)?r.events:[];
+ const d=add(o,'details','','executionLog');d.open=true;add(d,'summary','Execution log');
+ const fallback=events.map(v=>[v.seconds!=null?v.seconds+' s':'',v.event,v.action,v.strategy||v.reason||v.model].filter(Boolean).join(' · '));
+ add(d,'pre',(lines.length?lines:fallback).join('\n')||'No execution events recorded yet.');
+ if(lines.length&&events.length){
+  const structured=add(d,'details','');add(structured,'summary','Structured events');
+  add(structured,'pre',fallback.join('\n'));
+ }
+}
 function renderBuild(t){
 const r=t.result||{},o=$('out');o.replaceChildren();
 const h=add(o,'div','','row');add(h,'h2',r.name||'Build');add(h,'b',r.build_outcome||(t.status==='paused'?'PAUSED':t.status==='failed'?'FAILED':t.status==='done'?(r.passed?'Checks passed':r.issues?.length?'Issues found':'Saved'):t.status),t.status==='done'&&!r.passed?'queued':t.status);
 if(r.build_outcome==='READY_FOR_REVIEW')add(o,'p','Pending edits retained for your review. Resume to verify them. No automatic acceptance.');
 for(const note of r.outcome_warnings||[])add(o,'p','Warning · '+note);
+renderLivePanel(o,t,r);
 const overview=add(o,'section','','runOverview');
 const steps=Array.isArray(r.tickets)?r.tickets:[];
 const completed=steps.filter(x=>x.status==='done').length;
@@ -1048,6 +1267,11 @@ if(r.activity){
  add(box,'b',t.status==='running'?'Waiting for model update':'Last log · '+t.status);
  add(box,'p',r.log?.at(-1)||'No activity reported');
  if(r.model)add(box,'small','Configured developer · '+r.model)
+}
+if(r.model&&!r.audit){
+ const teamButton=add(h,'button','Use team');
+ teamButton.type='button';
+ teamButton.onclick=()=>useTeam(r);
 }
 add(h,'a','Short log').href='/projects/'+t.id+'/log?compact=true';
 add(h,'a','Export log · '+t.id.slice(0,8)).href='/projects/'+t.id+'/log';
@@ -1184,14 +1408,13 @@ if(r.qa_cases?.length){
 }
 if(r.workspace_final)add(o,'p','Final reviewer · '+r.diagnostician+' · '+r.workspace_final.decision+' · '+r.workspace_final.reason);
 if(r.test_output){const d=add(o,'details','');d.open=true;add(d,'summary','Python unittest');add(d,'pre',r.test_output)}
-if(r.events){const d=add(o,'details','');add(d,'summary','Execution log');add(d,'pre',r.events.map(v=>v.seconds+' s · '+v.event+' '+(v.action||'')+' '+(v.strategy||v.reason||v.model||'')).join('\n'))}
+renderExecutionLog(o,r);
 if(r.draft&&t.status==='failed'){const d=add(o,'details','');add(d,'summary','Rejected draft · inspect only');for(const [file,code] of Object.entries(r.draft)){add(d,'b',file);add(d,'pre',code)}}
 if(r.prompt)add(o,'p',r.prompt);
 if(r.checked_candidate&&['failed','paused'].includes(t.status))add(o,'a','Download candidate ZIP (unapproved)').href='/projects/'+t.id+'/candidate.zip';
 if(!r.workspace&&r.kind==='web'&&typeof r.lock_html==='boolean')add(o,'small',r.lock_html?'HTML lock · ON':'HTML lock · OFF');
 if(r.team_rules){const d=add(o,'details','');add(d,'summary','Shared instructions');add(d,'p',r.team_rules)}
 if(r.plan){const d=add(o,'details','');add(d,'summary','Implementation plan');add(d,'p',r.plan)}
-for(const line of r.log||[])add(o,'div','› '+line);
 if(r.minutes&&t.status!=='running')add(o,'small',(r.seconds||0)+' s · '+r.minutes+' min budget · '+r.repairs+' repairs allowed');
 for(const v of r.reviews||[]){const d=add(o,'details','');d.open=true;add(d,'summary','Code review '+v.round+' · '+r.reviewer);add(d,'p',v.summary);for(const e of v.defects)add(d,'p',e,'failed')}
 if(r.retained)add(o,'p','Previous files retained. Download and Continue use the parent version.','queued');
@@ -1199,7 +1422,6 @@ if(r.diff){const d=add(o,'details','');add(d,'summary','View changes');add(d,'pr
 if(t.error)add(o,'p',t.error,'failed');
 if(t.status==='running'&&!t.error)add(o,'button','Pause after stage').onclick=async()=>{try{await request('/projects/'+t.id+'/pause',{})}catch(e){error(e)}refresh()};
 if(r.workspace){
- if(r.image){const box=add(o,'details','');add(box,'summary','Chromium preview');add(box,'img','').src='data:image/jpeg;base64,'+r.image}
  const panel=add(o,'section','','queue');
  add(panel,'b','Workspace · work');
  for(const entry of r.commits||[]){
@@ -1222,8 +1444,7 @@ if(r.workspace){
  };
  return
 }
-if(r.image){add(o,'small','Chromium screenshot · 960 × 600');const im=add(o,'img','');im.alt='Project preview';im.src='data:image/jpeg;base64,'+r.image}
-if(r.after){add(o,'small','After Space and ArrowRight');add(o,'img','').src='data:image/jpeg;base64,'+r.after}
+if(r.after&&r.image){const history=add(o,'details','');add(history,'summary','Initial Chromium screenshot');add(history,'img','').src='data:image/jpeg;base64,'+r.image}
 if(['failed','paused'].includes(t.status)&&r.prompt&&!r.files)add(o,'button','Retry brief').onclick=()=>{clearForm();$('kind').value=r.kind||'web';kindChanged();$('prompt').value=r.prompt;$('name').value=r.name;parentId=r.parent||'';if(parentId)operation='revise';if(parentId)$('parent').textContent='Based on '+parentId.slice(0,8);if([...$('model').options].some(opt=>opt.value===r.model))$('model').value=r.model;restore(r);setupPane('briefPane');$('prompt').focus()};
 if(!r.files||['running','queued'].includes(t.status))return;
 if(r.kind!=='python')add(o,'small','Only executed browser checks are verified. Verify gameplay and inspect the code before running it locally.');

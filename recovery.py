@@ -33,19 +33,29 @@ def trace(exc):
 def tracked_post(state,b,args,timeout):
     started=time.monotonic()
     response=None
+    observer=None
     try:
         import external_models
-        if external_models.external(args.get("model")):
-            response = external_models.chat(args, timeout, zero=getattr(b, "zero_budget", False))
-            return response
-        import farm_live
-        viewer=None if state and state.get("parallel_trial") else farm_live.connect()
-        if viewer is None:
-            response=httpx.post("http://ollama:11434/api/chat",json=dict(args),timeout=timeout)
+        import live_view
+        remote=external_models.external(args.get("model"))
+        observer=live_view.observer(b,state,streamed=not remote)
+        if remote:
+            response=external_models.chat(args,timeout,zero=getattr(b,"zero_budget",False))
         else:
-            with viewer:
-                response=farm_live.chat(viewer,b,args,timeout,state)
+            import farm_live
+            from contextlib import nullcontext
+            viewer=None if state and state.get("parallel_trial") else farm_live.connect()
+            if viewer is None and observer is None:
+                response=httpx.post("http://ollama:11434/api/chat",json=dict(args),timeout=timeout)
+            else:
+                with viewer if viewer is not None else nullcontext():
+                    if observer is None:response=farm_live.chat(viewer,b,args,timeout,state)
+                    else:response=farm_live.chat(viewer,b,args,timeout,state,observer=observer)
+        if observer is not None:observer.complete(response)
         return response
+    except Exception as exc:
+        if observer is not None:observer.failed(type(exc).__name__)
+        raise
     finally:
         import build_metrics
         tracked = state is not None and b.workspace
@@ -184,6 +194,7 @@ def request(b,args,timeout,stage=None):
 def validate(b,plan,data,answer):
     import developer as d,automatic_qa as qa
     schema={"assign":d.QueuePlan,"assess":d.Decision,"review":d.Verdict,"qa_final":qa.Final}.get(plan)
+    if plan=="assign" and getattr(b,"workspace",None) and data.get("ordered_tasks"):schema=d.WorkspacePlan
     if schema:
         result=schema.model_validate_json(answer)
         if plan=="assign" and data.get("ordered_tasks") and len(result.tickets)!=len(data["ordered_tasks"]):

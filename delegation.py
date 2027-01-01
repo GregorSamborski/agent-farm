@@ -16,7 +16,7 @@ def available(b,state,models):
     now = time.time()
     deadlines = state.get("rate_limit_until",{})
     zero = getattr(b,"zero_budget",False) or ext.enforced()
-    return [m for m in models if m and deadlines.get(m,0)<=now
+    return [m for m in models if m and ext.text_model(m) and deadlines.get(m,0)<=now
             and (not zero or local(m) or m==ext.FREE)]
 
 

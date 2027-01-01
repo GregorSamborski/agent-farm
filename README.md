@@ -249,6 +249,56 @@ can spend one repair per category per ticket to recheck the same candidate.
 It rebuilds the patch against the accepted revision and checks its digest.
 A disputed failure is reviewed using the original evidence. A stalled edit
 loop can try one new diagnosed strategy within the remaining repair budget.
+A generated browser scenario starts on a fresh page. If a reproduced initial-state mismatch is disputed and a passing sibling establishes the same interaction, QA can replay that proven setup once on the retained candidate. No original assertions or accepted regression checks are removed; the full acceptance gate still runs.
+
+Use `unchanged_text` and `unchanged_canvas` for sampled stability across a positive wait or an interaction. They compare visible text or a 2D pixel fingerprint to page load or the state before `before_step`. A sampled change fails even if the final value returns to normal. Waits are sampled at up to 20 intervals, so very brief changes can escape detection. Do not supply a value or timeout. Animated decorations also affect canvas comparisons. For explicit timed idle contracts, generated QA must use the requested wait duration before sampled assertions; an assertion timeout or the literal text `unchanged_text` is not that evidence. Where the contract requires idle canvas clicks, check both sampled observables again after the click. Incomplete drafts go back to QA without changing the product to match an invalid test. On Resume, obsolete generated CSS DOM-text drafts from unfinished tickets are archived and replanned against staged source. Saved, accepted, operator and conclusive browser checks are never silently removed.
+
+Relative idle contracts do not prescribe absolute initial counters. A narrow
+generated browser idle contract that explicitly requires constant wave, enemy,
+countdown and gold values, with no canvas movement or placement before Start,
+can be audited from complete sampled Chromium traces. An unsupported extra
+numeric snapshot may be archived only when the unfinished generated scenario
+already executed the entire required stability proof and failed solely on that
+extra value. All remaining assertions must run again; saved tests, operator
+checks, explicit numeric goals and independent product failures are protected.
+
+For an intentionally hidden idle status, `unchanged_text` can explicitly use
+`"include_hidden": true`. It samples the unique element's nonempty DOM text
+when hidden and rendered text when visible, together with visibility. Missing
+or empty hidden status is not evidence; a visibility or sampled text change
+fails. Explicitly visible checks and existing scenarios retain their original
+semantics. An unfinished generated timed-idle draft may use this observation
+only after the same visibility gap on both baseline and candidate; the old
+scenario and evidence are retained and both sides are checked again.
+
+For games with visible Lives in #status and a unique #overlay, an advance step can opt into `until_loss: true`. The duration is a ceiling. QA samples at most one virtual second apart and stops at zero. Early overlay visibility fails. Missing or unreadable lives and an unreached loss remain unverified. Follow with explicit visibility and message assertions. Short transient changes between samples may be missed. Rebuild the browser and worker together.
+
+Use Preview tasks in the workspace Brief pane to check numbered tasks or cards before submitting. Use 2 to 12 consecutive numbers starting at 1, each on its own line. Indent nested lists and continuation lines. Each task including details may contain up to 450 characters. Leave a blank line before closing instructions. Cards take precedence. Automatic plans are generated at build time. Existing checkpoints retain their original tickets.
+In Developer, select the workspace first. Team > Load last team restores the latest submitted or manually saved team in this browser. Use team on a past build copies its roles into the current form. Save team remembers choices without submitting. Review external roles and any unavailable models before starting. Source files, briefs, cards and credentials stay outside the team preset. Zero Budget stays enabled if already active.
+
+The worker image includes Node.js for syntax checks on changed .js, .mjs and .cjs files. Local workers also need Node.js on PATH. The parser reads source through stdin without executing it. Invalid JavaScript discards the staged candidate. Three consecutive syntax failures pause the step. Eligible autonomous tickets with a manager and an existing complete generated browser plan check the accepted workspace first. A passing probe still requires normal QA and acceptance.
+
+Generated interaction selectors must agree with observed element types. If baseline and candidate both time out on a proven contradictory selector, archive that unverified evidence and replan the unfinished scenario; do not silently mark the product as passing. For explicit canvas tower placement requirements, the plan must select a toolbar control, click a valid board point and assert the resulting effect.
+
+A change assertion (`changed_text` or `changed_canvas`) compares with the fresh page unless it specifies `before_step`, the 1-based number of an earlier interaction. For example, an assertion after a reset can compare against the state immediately before the reset. A generated disputed text check can be retried once with that explicit reference only when two runs observe the same comparison. Saved checks and regressions are not rewritten.
+
+For new autonomous workspace builds, QA keeps saved regression cases before editing and compiles new ticket scenarios only after the staged implementation exists. The worker supplies changed paths, bounded source excerpts and candidate controls to the independent QA planner. The planner tests the original acceptance criteria, not the developer's claim of success. Ungrounded bare ID guesses in new drafts are routed to targeted replanning; IDs explicitly required by the contract may still fail against missing product UI. Existing accepted tests, and plans restored from older checkpoints, are not regenerated.
+
+Explicit JavaScript constructor or import assertions in eligible autonomous
+tickets use a disposable offline Chromium Web Worker. QA supplies the body of
+an async function that returns 1 to 96 observations with unique names and
+primitive actual and expected values. The renderer accepts structured arrays,
+an object containing an observations array, or JSON text within the existing
+12,000-character limit. The worker validates the same observation schema
+regardless of transport. The same probe runs against the accepted baseline
+and staged candidate, followed by independent coverage review. A malformed
+probe or incomplete evidence pauses the current ticket without accepting it
+or discarding the staged candidate. Inspect the baseline or candidate probe
+diagnostics and use Resume after resolving the QA issue. Retry Step discards
+the pending candidate. Rebuild the worker and browser together.
+
+For a single unsplit autonomous ticket, the original user request remains binding through QA and acceptance, even if the manager's ticket is narrower.
+
 Look for QA recovery and Loop guard entries in the build log. Missing proof,
 unresolved disputes and checkpoint mismatches can still pause the build.
 
@@ -362,6 +412,25 @@ In Developer, use Brief for project inputs, Team for models and Execution for
 limits. The selected build retains its own settings. Open Follow-up queue on
 a workspace build to schedule more work. Model filters and statistics views
 do not modify provider settings or measured data.
+
+At the top of a selected Developer build, **Latest Chromium preview** shows the
+last available captured frame, including failed browser scenarios. Select the
+image to enlarge it. **Enable live output** is optional: starting with the next
+model request, local Ollama replies stream their generated content into the
+panel. External providers show buffered content after a response completes;
+parallel A/B trials are not streamed. The separate thinking field, input
+prompts and API credentials are not published by the viewer. Output may still
+contain private generated code or echoed secrets: only enable it on a trusted
+local network. The viewer keeps bounded 32,000-character tails for the current
+and most recent completed response in Redis with a short expiry, not in the
+build log. While the viewer lease is renewed, elapsed time advances even during
+long model loading or thinking without output. Previous response content is
+labelled while the next request waits for text. The Execution log shows actual
+chronological worker messages, with structured events when available. Current captures expire after 15 minutes;
+saved QA evidence remains unchanged. Token speed is reported only when the
+provider supplies actual generation timing. Closing or switching away from a
+build stops renewing its viewer lease. The existing terminal viewer is also
+available using `docker compose exec worker python -m farm_live`.
 
 The shell mounts repository-owned views from `ui/views/` in separate shadow
 roots. Standalone panel URLs still work. Include the whole `ui/` directory

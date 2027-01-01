@@ -20,6 +20,7 @@ def connect():
     except OSError:return None
 
 def emit(client,text):
+    if client is None:return
     try:
         for i in range(0,len(text),1000):
             raw=text[i:i+1000].encode("utf-8","replace")
@@ -27,7 +28,7 @@ def emit(client,text):
                 if select.select([], [client], [], 0.02)[1]:client.write(raw)
     except OSError:pass
 
-def chat(client,b,args,timeout,state):
+def chat(client,b,args,timeout,state,observer=None):
     activity=(state or {}).get("activity") or {}
     role=activity.get("role") or getattr(b,"_think_slot",None) or "Developer"
     label=activity.get("label","")
@@ -57,6 +58,10 @@ def chat(client,b,args,timeout,state):
                 if text:
                     chunks.append(text)
                     emit(client,text)
+                    if observer is not None:observer.chunk(text)
+                elif observer is not None:
+                    # Renew status from provider frames without publishing thinking.
+                    observer.publish()
                 if obj.get("done") is True:
                     obj["message"]=dict(message,content="".join(chunks))
                     if calls:obj["message"]["tool_calls"]=calls

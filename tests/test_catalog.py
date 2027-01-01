@@ -34,6 +34,15 @@ class Discovery(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs["params"]["pageToken"], "token")
         self.assertEqual(get.call_args.kwargs["headers"], {"x-goog-api-key": "google-key"})
 
+    @patch.dict(os.environ, {"FARM_GEMINI_API_KEY": "google-key"})
+    @patch("httpx.get")
+    def test_google_generate_content_is_not_always_text(self, get):
+        names=["gemini-3.8-flash-lite-tts","gemini-flash","gemini-native-audio-preview",
+               "text-embedding-004","imagen-4.0","gemini-vision-text"]
+        get.return_value=response({"models":[{"name":"models/"+name,
+                "supportedGenerationMethods":["generateContent"]} for name in names]})
+        self.assertEqual(catalog.discover("gemini"),(["gemini-flash","gemini-vision-text"],""))
+
     @patch.dict(os.environ, {"FARM_CLAUDE_API_KEY": "secret", "FARM_EXTERNAL_BASE_URL": "https://example.org"})
     @patch("httpx.get")
     def test_anthropic(self, get):

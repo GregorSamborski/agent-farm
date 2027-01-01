@@ -38,6 +38,8 @@ def style_assertion(value, operator="equals"):
     expected=expected.strip()
     if not sep or not prop or len(prop)>128 or not expected or any(c.isspace() for c in prop):
         raise ValueError("css requires property=expected computed value")
+    if prop.lower() in ("textcontent","innertext"):
+        raise ValueError("Use text, exact_text or unchanged_text instead of CSS for DOM text")
     if prop=="class":
         class_expectation(expected,operator)
     return prop,expected

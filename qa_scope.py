@@ -52,7 +52,7 @@ def assess_group(b, tickets, group, cfg, instruction, packet, progress, generate
             progress("QA · ambiguous batch, assessing each scenario separately",getattr(cfg,"model",None),"QA")
             rows=[]
             for index,case in enumerate(group,1):
-                single,=evaluate(b,tickets,[case],progress)
+                single,=evaluate(b,tickets,[case],progress,grounding=packet.get("candidate_evidence"))
                 single.case=index
                 rows.append(single)
             return rows
@@ -85,7 +85,7 @@ def state_transition(steps):
     return False
 
 
-def evaluate(b,tickets,cases,progress):
+def evaluate(b,tickets,cases,progress,grounding=None):
     import developer as d
     slot="qa_model" if b.qa_model else "manager" if b.manager else "model"
     cfg=b.model_copy(update={"model":getattr(b,slot),"_think_slot":slot})
@@ -93,9 +93,10 @@ def evaluate(b,tickets,cases,progress):
             "advance runs page timers and animation frames, never proves an outcome by itself. Map each case to the most relevant ticket by actual assertions, not name or T prefix. "
             "A specific element matching :not(.state) before a click and .state afterwards "
             "is a measurable class transition. Distinguish it from static presence. "
+            "unchanged_canvas and unchanged_text are implemented sampled stability assertions: a real wait followed by these checks and repeat checks after click measures unchanged pixels and text. Do not invent absolute counter values for relative goals. Inspect the actual steps before claiming a wait or click is missing. "
             "Browser startup errors are checked separately by the worker. Never assume a script loaded "
             "or a policy was preserved solely from visibility. "
-            "Use direct only if assertions prove the whole acceptance criterion. Partial requires "
+            "The check is binding, especially when manager_check is present as subordinate advice. Do not equate distinct controls such as Start and Restart. Use direct only if assertions prove the whole acceptance criterion. Partial requires "
             "a concrete observable subset. A relevant interaction with incomplete evidence can be partial. "
             "Unrelated means no relevant evidence, including startup, "
             "generic canvas movement or observations of unrelated controls. For unrelated use ticket 0. "
@@ -110,12 +111,20 @@ def evaluate(b,tickets,cases,progress):
             "and appearance requirements, manual only when neither method can prove the goal. Never infer hidden state, "
             "network, storage, accessibility semantics or sound from an image. "
             "Give the missing evidence or reason in one sentence.")
+    if grounding:
+        prompt+=" Compare actual selectors and effects against the staged controls and source excerpts. A required feature may be absent and correctly fail; distinguish this from a fabricated selector for an existing control. An invented action or control with no source/contract evidence, or visible with value hidden, is not direct coverage. Never infer proof from the developer handoff."
     out=[]
     for start in range(0,len(cases),6):
         group=cases[start:start+6]
-        packet=dict(tickets=[dict(ticket=i,task=t["task"][:400],check=t["check"][:600])
+        packet=dict(tickets=[dict(ticket=i,task=t["task"][:400],
+                                  check=t.get("user_contract",t["check"])[:1200],
+                                  **({"manager_check":t["check"][:600]} if t.get("user_contract") else {}))
                              for i,t in enumerate(tickets,1)],
                     cases=[dict(case=i,scenario=c) for i,c in enumerate(group,1)])
+        if grounding:
+            packet["candidate_evidence"]=grounding
+            for row,t in zip(packet["tickets"],tickets):
+                if t.get("directive"):row["implementation_directive"]=t["directive"]
         progress("QA · checking scenario relevance and coverage",getattr(b,slot),"QA")
         instruction=prompt+f" Return exactly {len(group)} matches, one per case ID."
         rows = assess_group(b, tickets, group, cfg, instruction, packet, progress, d.generate)
@@ -132,7 +141,7 @@ def evaluate(b,tickets,cases,progress):
             # Seeing a status element says nothing about internal object state.
             if (row.evidence == "direct" and
                     row.observation!="presence" and
-                    (row.observation!="other" or not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t["check"], re.I))
+                    (row.observation!="other" or not re.search(r"\b(visible|appears?|show|shown|displayed|widoczn\w*|pojawia)\b", t.get("user_contract",t["check"]), re.I))
                     and c["steps"] and c["steps"][-1]["action"] == "visible"
                     and not state_transition(c["steps"])
                     and all(step["action"] in ("click","hover","fill","select","key","advance","wait","visible")
@@ -168,7 +177,8 @@ def preflight(b,state,tickets,suite,progress):
             frozen[id(c)]=done[prior_bindings[name]]
         seen.add(name)
     active=[c for c in suite[k:] if id(c) not in frozen]
-    rows=iter(evaluate(b,tickets,active,progress))
+    grounding=dict(controls=state["qa_grounding"],handoff=state.get("qa_handoff",{})) if state.get("qa_grounding") else None
+    rows=iter(evaluate(b,tickets,active,progress,grounding=grounding) if grounding else evaluate(b,tickets,active,progress))
     keep=suite[:k]
     bindings={c["name"]:prior_bindings[c["name"]] for c in keep if c["name"] in prior_bindings}
     coverage=[dict(ticket=i,status="missing",cases=[]) for i in range(1,len(tickets)+1)]

@@ -34,6 +34,13 @@ Keep revisions small. Check the actual diff and the build status before acceptin
 - **Python CLI** — Review `main.py` and `test_main.py`. Tests use unittest with Pyodide in offline Chromium. Use compatible standard-library modules and check that generated tests exercise the requested behavior.
 - **Diagnostics** — Export the log for the relevant build. Follow restart links for other attempts. Errors and patch excerpts can contain source code or model output. Inspect exports before sharing.
 
+For internal JavaScript module checks, look for `QA module · PASS` and the
+independent coverage review. A worker transport or observation schema failure
+is inconclusive, and does not establish a product defect. The log identifies
+the failed baseline or candidate probe. After updating the worker and browser,
+use **Resume** to recheck a retained candidate. Use **Retry Step** only when
+you intend to discard its pending edits.
+
 Treat generated files as untrusted. Keep the offline browser isolated and never serve generated projects on the dashboard origin.
 
 ## Local build memory

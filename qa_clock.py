@@ -60,3 +60,28 @@ class Simulation:
 
     def stamp(self):
         return {"virtual_ms":self.elapsed} if self.planned else {}
+
+
+def observe_loss(page,sim,limit,event,sample):
+    """Bounded observation of the visible Lives HUD. Never modify application state."""
+    from qa_decision import EvidenceGap
+    hud=page.locator("#status")
+    overlay=page.locator("#overlay")
+    elapsed=0
+    while True:
+        sim.check()
+        if hud.count()!=1 or overlay.count()!=1 or not hud.is_visible():
+            raise EvidenceGap("Loss needs a unique visible #status and unique #overlay")
+        values=re.findall(r"(?:^|[|\n])\s*Lives\s*:\s*(\d+)\s*(?=\||$)",hud.inner_text(),re.I)
+        if len(values)!=1:raise EvidenceGap("Cannot measure Lives in #status")
+        lives=int(values[0])
+        event.setdefault("initial_lives",lives)
+        event.update(lives=lives,loss_elapsed_ms=elapsed)
+        if not event["initial_lives"]:raise EvidenceGap("No positive Lives observation before loss")
+        if lives==0:return
+        if overlay.is_visible():raise AssertionError(f"Overlay visible early with {lives} lives")
+        if elapsed>=limit:raise EvidenceGap(f"Loss not reached within virtual budget, Lives: {lives}")
+        delta=min(1000,limit-elapsed)
+        sim.advance(delta)
+        elapsed+=delta
+        sample()

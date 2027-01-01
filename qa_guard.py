@@ -14,6 +14,8 @@ def safe(old,new,row):
     if a[i+1:]!=b[-len(a[i+1:]):]:return False
     middle=b[i:len(b)-len(a[i+1:])]
     if not middle:return False
+    if len(a)!=len(b) and any(step.get("before_step",0)>i for step in a):
+        return False
     if timed_out(row):
         # Keep the timed-out action and all assertions. Insert setup only.
         return (a[i]["action"] in ("click","hover","select","fill") and

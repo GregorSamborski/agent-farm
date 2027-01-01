@@ -74,7 +74,7 @@ def discover(provider):
             if google and "generateContent" not in item.get("supportedGenerationMethods", []):
                 continue
             name = item["name"].removeprefix("models/") if google else item["id"]
-            if ext.valid_id(name) and key not in name:
+            if ext.valid_id(name) and ext.text_model(prefix + name) and key not in name:
                 names.add(name)
         if google and page.get("nextPageToken"):
             params["pageToken"] = page["nextPageToken"]
@@ -203,6 +203,8 @@ def mount(app, authorize):
                 if action in ("enable", "disable"):
                     if name in pinned:
                         raise HTTPException(409, "Manage this ID in .env")
+                    if action == "enable" and not ext.text_model(prefix + name):
+                        raise HTTPException(422, "Choose a text-generation model, not an audio or image generator")
                     if action == "enable" and (name not in data["names"] or not ext.valid_id(name)):
                         raise HTTPException(422, "Refresh the provider catalog first")
                     selected = set(data["enabled"])
@@ -225,6 +227,6 @@ def mount(app, authorize):
                         current.update(ticket="", error="Worker queue unavailable.")
                         db.execute(table.update().where(match).values(data=current))
                 raise HTTPException(503, "Worker queue unavailable.")
-        return dict(names=data["names"], enabled=data["enabled"], pinned=pinned,
+        return dict(names=[n for n in data["names"] if ext.text_model(prefix+n)], enabled=data["enabled"], pinned=pinned,
                     pending=bool(data.get("ticket")), error=data.get("error", ""),
                     locked=ext.enforced())

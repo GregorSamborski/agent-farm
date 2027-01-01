@@ -30,7 +30,7 @@ def models(zero=False):
     configured = environment_models(zero)
     if zero or enforced():
         return configured
-    return list(dict.fromkeys(configured + saved_models()))
+    return list(dict.fromkeys(m for m in configured + saved_models() if text_model(m)))
 
 
 def environment_models(zero=False):
@@ -49,10 +49,23 @@ def valid_id(name):
             and not name.endswith((":cloud", "-cloud")))
 
 
+def text_model(model):
+    """Exclude known Gemini non-text output families from the chat workflow.
+
+    generateContent alone also advertises speech and image generation.
+    Unknown/custom provider IDs stay eligible; do not infer their capabilities.
+    """
+    if not model or not model.startswith(GEMINI):
+        return True
+    name=model[len(GEMINI):].lower()
+    return not (re.search(r"(?:^|[-_.])(?:tts|embedding|native-audio)(?:$|[-_.])",name)
+                or name.startswith(("imagen-", "veo-", "lyria-")))
+
+
 def _configured(prefix, setting):
     names = (s.strip() for s in os.getenv(setting, "").split(","))
     return list(dict.fromkeys(prefix + s for s in names
-                if valid_id(s)))
+                if valid_id(s) and text_model(prefix + s)))
 
 
 def external(model):
@@ -118,6 +131,8 @@ def chat(args, timeout, zero=False):
     model = args["model"]
     if (zero or enforced()) and model != FREE:
         raise RuntimeError("Zero Budget blocks this external model")
+    if not text_model(model):
+        raise ProviderFailure(model,"not a text-generation model",status=400)
     if model not in models(zero):
         raise RuntimeError("External model is disabled or no longer configured")
     prefix, setting, base = connection(model)
