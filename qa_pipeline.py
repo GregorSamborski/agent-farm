@@ -214,6 +214,11 @@ def stage_plan(b,state,t,number,suite,bundle,entry,outputs,progress):
     import qa_scope
     import qa_semantics
     import ticket_qa as tq
+    import workspace_subtasks,qa_lab,module_test_queue
+    if module_test_queue.outstanding(t,state.get("workspace_head","")):
+        return  # Keep the outstanding module case; do not generate a substitute.
+    if workspace_subtasks.simulation(t) and qa_lab.module_goal(state,t,tq.select(state,suite,t)):
+        return  # Do not generate browser proxies for explicit internal simulation.
     digest=state.get("workspace_checkpoint",{}).get("candidate",{}).get("body",{}).get("diff")
     if not digest:digest=fingerprint([entry,bundle])
     local=dict(log=state["log"])

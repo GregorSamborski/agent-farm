@@ -55,7 +55,10 @@ def run(b,state,t,stage,progress,suite,last,repairs,round_no=0):
         if state.get("qa_skipped"):issues.append("UNVERIFIED · some scenarios skipped")
     view["readonly"]=dict(kind=kind,task=t["task"],check=t["check"],browser_issues=issues,observed=recovery.scrub(report.get("observed",[])),samples=recovery.scrub(report.get("qa_results",[])))
     cfg=b.model_copy(update={"diagnostician":actor,"prompt":b.prompt if last else t["task"]})
-    verdict=qa.final(cfg,state,stage,view,progress)
+    if last and getattr(b,"final_review_panel",False) and not issues:
+        verdict=qa.final(cfg,state,stage,view,progress,ticket=t)
+    else:
+        verdict=qa.final(cfg,state,stage,view,progress)
     t["verification"]=verdict.reason
     state.setdefault("inspections",[]).append(dict(kind=kind,task=t["task"],issues=issues,decision="unverified" if issues else verdict.decision,reason=verdict.reason))
     if issues or verdict.decision!="pass":

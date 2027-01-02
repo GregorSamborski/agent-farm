@@ -51,6 +51,21 @@ class Recovery(unittest.TestCase):
         self.assertIn("A",plan["evidence"]["cases"])
         self.assertNotIn("invalid_browser",self.t)
 
+    def test_source_concern_uses_existing_candidate_repair_without_test_replan(self):
+        action="edit_"+fc.fingerprint("dev2")[:12]
+        reason="Corroborated source concern (not measured): app.js | const seed = 0;"
+        self.t["module_suite"]={"cases":[{"status":"UNVERIFIED","detail":reason}]}
+        before=copy.deepcopy(self.t["module_suite"])
+        with patch.object(fc,"choose",return_value=dict(action=action,reason="Inspect source",incident="xyz")) as chooser:
+            plan=rs.intent(self.b,self.s,self.t,"dev",["dev","dev2"],reason,"source_contract",Mock(),3,"diff",[],{})
+        packet=chooser.call_args.args[4]
+        self.assertEqual(packet["machine_failure"]["kind"],"source_contract")
+        self.assertIn("not a measured test failure",packet["instruction"])
+        self.assertNotIn("replan",chooser.call_args.args[5])
+        self.assertEqual(plan["evidence"]["failure"],reason)
+        self.assertEqual(rs.pending(self.s,self.t),plan)
+        self.assertEqual(self.t["module_suite"],before)
+
     def test_replan_disputes_without_replacing_cases(self):
         with patch.object(fc,"choose",return_value=dict(action="replan",reason="Fix selector",incident="xyz")):
             self.assertEqual(self.plan(),{"action":"qa"})

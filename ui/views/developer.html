@@ -123,7 +123,7 @@ main>*{min-width:0}
 <small>Drafts store the brief and cards in this browser only. Avoid secrets.</small>
 <button type="button" id="saveBoard">Save draft</button> <button type="button" id="loadBoard">Load</button> <button type="button" id="forgetBoard">Delete draft</button><small id="boardMsg"></small></details>
 </section><section id="teamPane" hidden>
-<div class="row"><button id="loadLastTeam" type="button">Load last team</button><button id="saveTeam" type="button">Save team</button></div>
+<div class="row"><button id="loadLastTeam" type="button">Load last team</button><button id="saveTeam" type="button">Save team</button><button id="autoTeam" type="button">Auto assign team</button></div>
 <small id="teamMessage" role="status">Last submitted team in this browser. Your brief and source stay unchanged.</small>
 <div id="project-manager">
 <label for="manager">Foreman (Sztygar) · Project Manager</label><select id="manager"><option value="">Off · standard planning</option></select>
@@ -158,6 +158,10 @@ main>*{min-width:0}
 <label for="reviewer">Code reviewer</label><select id="reviewer"><option value="">Off</option></select>
 <label for="diagnostician">Final reviewer + failure analyst · thinking when supported</label>
 <select id="diagnostician"><option value="">Off</option></select>
+<div id="finalPanelBox" hidden>
+<label><input id="finalReviewPanel" type="checkbox"> Final review panel (three local thinking models)</label>
+<small>Independent opinions from the highest-ranked eligible reviewers. Uses the selected recovery pool, excludes the candidate author and replaces unavailable reviewers. Requires a foreman and Autonomy. All three opinions must be recorded before a majority verdict.</small>
+</div>
 </section><section id="limitsPane" hidden><label for="restarts">Automatic restarts (0-10, shared with final review)</label>
 <input id="restarts" type="number" min="0" max="10" value="0" required disabled>
 <small id="retryHelp">Off · no automatic restarts</small>
@@ -340,9 +344,14 @@ function runBoard(o,r,t){
  }
  if(r.specialize){
   const box=add(o,'details','','queue');add(box,'summary','Model profiles · '+(r.specialty||'Team'));
-  add(box,'small','Developer scores use archived outcomes and current attempts. Role summaries include up to 50 prior runs. Role rankings measure schema compliance and speed only. They do not measure correctness.');
+  add(box,'small','Developer scores use archived outcomes and current attempts. Role summaries include up to 50 prior runs. Response reliability measures schema compliance and speed only. See Statistics for separately scored role effectiveness.');
   const rows=[...(r.prior_roles||[]),...(r.role_samples||[])];
   const models=new Set([...rows.map(x=>x.model),...(r.dev_board||[]).map(x=>x.model)]);
+  if(r.prior_role_board?.length){
+   const evidence=add(box,'details','');add(evidence,'summary','Archived role effectiveness');
+   for(const x of r.prior_role_board.filter(x=>models.has(x.model)))add(evidence,'p',
+     x.model+' · '+x.role+' · '+(x.score==null?'Unrated':x.score+' pts')+' · '+x.useful+' useful / '+x.rejected+' ineffective / '+x.unresolved+' unresolved');
+  }
   const leaders=add(box,'details','');add(leaders,'summary','Response reliability by role');
   for(const role of new Set(rows.map(x=>x.role))){
    const entries=[];
@@ -419,6 +428,7 @@ profileView();
 function wsView(){
  const active=!!$('workspace').value;
  $('specialists').hidden=!active;
+ $('finalPanelBox').hidden=!active;
  $('draftBoard').hidden=!active;
  if($('draftBoard').dataset.ws!==$('workspace').value){
   draftCards=[];drawCards();$('boardMsg').textContent='';$('draftBoard').dataset.ws=$('workspace').value
@@ -460,7 +470,7 @@ async function loadWorkspaces(){
 function kindChanged(){if($('workspace').value)return;const py=$('kind').value==='python';$('webOptions').hidden=py}
 $('kind').onchange=()=>{clearForm();kindChanged()};
 $('importFiles').onchange=()=>{$('submit').textContent=$('importFiles').files.length?'Import and build':'Build project'};
-function clearForm(){setupPane('briefPane');$('vision_model').value='';$('visualQA').checked=true;$('automaticQA').checked=true;$('workspace').value='';wsView();operation='auto';$('lockHtml').checked=true;$('teamRules').value='';lockView();$('importFiles').value='';$('audit').checked=false;$('submit').textContent='Build project →';parentId='';$('parent').textContent='';$('name').value='';$('prompt').value='';$('title').textContent='New project';teamView()}
+function clearForm(){setupPane('briefPane');$('finalReviewPanel').checked=false;$('vision_model').value='';$('visualQA').checked=true;$('automaticQA').checked=true;$('workspace').value='';wsView();operation='auto';$('lockHtml').checked=true;$('teamRules').value='';lockView();$('importFiles').value='';$('audit').checked=false;$('submit').textContent='Build project →';parentId='';$('parent').textContent='';$('name').value='';$('prompt').value='';$('title').textContent='New project';teamView()}
 $('reset').onclick=clearForm;
 $('example').onclick=()=>{clearForm();if($('kind').value==='python'){$('name').value='CSV report';$('prompt').value='Write a Python CLI that reads a UTF-8 CSV with category and amount columns, totals each category using Decimal and prints sorted JSON with two decimal places. Reject malformed amounts. Add unittest cases for empty input, duplicates, refunds and invalid values.';return}$('name').value='Orbit runner';$('prompt').value='Build a playable neon arcade game. Move a small spaceship with arrow keys to dodge falling asteroids. Draw all graphics on canvas. Show a score, start instructions, collision detection, game over and restart with Space. Fit a 960x600 viewport. Use Polish UI labels.'};
 const votes=()=>[...$('votes').querySelectorAll('input')];
@@ -620,6 +630,7 @@ function restore(r){
  profileView();
  $('toolRounds').value=r.tool_rounds||0;
  $('selfReview').checked=!!r.self_review;
+ $('finalReviewPanel').checked=!!r.final_review_panel;
  $('modelTimeout').value=r.model_timeout||600;
  $('visualQA').checked=r.visual_qa!==false;
  $('automaticQA').checked=r.automatic_qa!==false;
@@ -638,6 +649,20 @@ function restore(r){
  votes().forEach(x=>x.checked=(r.panel||[]).includes(x.value));
  teamView();restoreThinking(r);applyBudget();if(modelsReady)restorePending=null
 }
+$('autoTeam').onclick=async()=>{
+ if(!$('workspace').value||$('audit').checked){$('teamMessage').textContent='Select a workspace first.';return}
+ const btn=$('autoTeam');btn.disabled=true;
+ try{
+  const args=new URLSearchParams({zero_budget:String($('zeroBudget').checked),include_external:String($('rescuePool').value==='all'),
+   automatic_qa:String($('automaticQA').checked),visual:String($('visualQA').checked&&$('automaticQA').checked)});
+  const result=await request('/developer/team-recommendation?'+args);
+  // Fill the same existing form, never start work or alter a paused checkpoint.
+  const visualWas=$('visualQA').checked;
+  useTeam({...result.team,zero_budget:result.zero_budget,automatic_qa:$('automaticQA').checked});
+  $('visualQA').checked=visualWas;
+  $('teamMessage').textContent+=' Previous fallback assignments cleared for the new team. '+(result.warnings||[]).join(' ');
+ }catch(e){$('teamMessage').textContent=e.message}finally{btn.disabled=false}
+};
 const teamKey='agentFarm.lastTeam.v1';
 const teamSlots=[...Object.keys(roleDefaults),'manager_backup','vision_model'];
 function teamSnapshot(b){
@@ -652,7 +677,7 @@ function teamSnapshot(b){
   const list=names(b.fallbacks?.[id]).slice(0,5);
   if(list.length)team.fallbacks[id]=list;
  }
- for(const id of ['automatic_qa','visual_qa'])if(typeof b[id]==='boolean')team[id]=b[id];
+ for(const id of ['automatic_qa','visual_qa','final_review_panel'])if(typeof b[id]==='boolean')team[id]=b[id];
  return team;
 }
 function rememberTeam(b){
@@ -690,6 +715,7 @@ function useTeam(source){
   if(b.automatic_qa!=null)$('automaticQA').checked=b.automatic_qa;
   if(b.visual_qa!=null)$('visualQA').checked=b.visual_qa&&!!$('vision_model').value;
  }
+ $('finalReviewPanel').checked=!!b.final_review_panel;
  teamView();restoreThinking(b);applyBudget();
  msg.textContent=missing.size?'Unavailable or blocked, skipped: '+[...missing].join(', ')+'. Review roles before building.':
   'Team loaded. Review roles before building.';
@@ -704,7 +730,7 @@ $('saveTeam').onclick=()=>{
 };
 function readBrief(){
  const panel=!$('team').hidden&&$('multi').checked?votes().filter(x=>x.checked&&x.value!==$('reviewer').value).map(x=>x.value):[];
- let b={rescue_pool:$('rescuePool').value,zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.fallbacks=b.workspace?order:{};b.manager_backup=b.workspace&&b.manager?$('manager_backup').value:'';b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;b.vision_model=b.visual_qa?$('vision_model').value:'';return b
+ let b={rescue_pool:$('rescuePool').value,zero_budget:$('zeroBudget').checked,delegation:!!$('workspace').value&&$('autonomy').checked&&$('delegation').checked,autonomy:!!$('workspace').value&&$('autonomy').checked,output_tokens:Number($('outputTokens').value),context_tokens:Number($('contextTokens').value),model_timeout:Number($('modelTimeout').value)||600,workspace:$('workspace').value,thinking:{...modeWanted},operation,panel,diagnostician:$('diagnostician').value,restarts:Number($('restarts').value),skip_blocked:$('skipBlocked').checked,third:$('team').hidden?'':$('third').value,lock_html:$('lockHtml').checked,team_rules:$('teamRules').value,manager:$('audit').checked?'':$('manager').value,alternate:$('team').hidden?'':$('alternate').value,kind:$('kind').value,verbose:$('verbose').checked,parent:parentId,automatic_qa:$('automaticQA').checked&&$('kind').value==='web'&&!$('audit').checked,audit:$('audit').checked};for(const id of ['name','model','prompt','repairs','minutes','reviewer'])b[id]=$(id).value;for(const id of ['architect','qa_model'])b[id]=b.workspace?$(id).value:'';b.experiment=b.workspace?$('experiment').value:'off';b.parallel_edits=b.experiment!=='off'&&$('parallelEdits').checked;b.evidence_review=!!b.workspace&&$('evidenceReview').checked;b.auto_split=!!b.workspace&&$('autoSplit').checked;b.specialize=!!b.workspace&&$('specialize').checked;b.adaptive=!!b.workspace&&$('adaptive').checked;b.smart_route=!!b.workspace&&$('smartRoute').checked;b.profile=b.workspace?$('profile').value:'balanced';b.explore=b.smart_route&&$('explore').checked;b.prefer_loaded=b.smart_route&&$('preferLoaded').checked;b.tool_rounds=b.workspace?Number($('toolRounds').value):0;b.self_review=!!b.workspace&&$('selfReview').checked;b.final_review_panel=!!b.workspace&&$('finalReviewPanel').checked;b.fallbacks=b.workspace?order:{};b.manager_backup=b.workspace&&b.manager?$('manager_backup').value:'';b.cards=b.workspace?draftCards:[];b.visual_qa=!!b.workspace&&b.automatic_qa&&$('visualQA').checked;b.vision_model=b.visual_qa?$('vision_model').value:'';return b
 }
 async function importBase(){
  const b=readBrief(),u=Object.fromEntries([...$('importFiles').files].map(f=>[f.name,f]));
@@ -738,6 +764,9 @@ function checkpointPanel(panel,t,r){
  for(const [value,title] of [['team','Assigned team'],['local','Team + installed local models'],['all','Team + all available models']])rescue.add(new Option(title,value));
  rescue.value=r.rescue_pool||'team';
  add(options,'small','All available models may send code to additional providers and incur charges. Zero Budget still applies.');
+ const panelLabel=add(options,'label','');
+ const finalPanel=add(panelLabel,'input','');finalPanel.type='checkbox';finalPanel.checked=!!r.final_review_panel;
+ panelLabel.append(document.createTextNode(' Final review panel (three local thinking models)'));
  const selectors={};
  let loaded=false;
  options.ontoggle=async()=>{
@@ -814,7 +843,7 @@ function checkpointPanel(panel,t,r){
  const actions=add(box,'div','','row');
  const note=add(box,'small','');note.setAttribute('role','status');
  const buttons=[['resume','Resume'],['retry','Retry step']];
- if(r.build_outcome==='READY_FOR_REVIEW'&&cp.candidate&&index===r.tickets.length-1&&r.qa_results?.some(x=>x.status!=='PASS')){
+ if(!r.final_review_panel&&r.build_outcome==='READY_FOR_REVIEW'&&cp.candidate&&index===r.tickets.length-1&&r.qa_results?.some(x=>x.status!=='PASS')){
   buttons.push(['accept','Accept with warnings']);
   add(box,'small','Accept reruns the saved browser checks and commits the exact pending edits to work only if no new failures appear. Skips further model and visual review. Uses saved settings.');
   for(const x of r.qa_results.filter(x=>x.status!=='PASS'))add(box,'p',x.status+' · '+x.name+' · '+x.detail);
@@ -828,6 +857,7 @@ function checkpointPanel(panel,t,r){
    const roles=Object.fromEntries(Object.entries(selectors).filter(([role,select])=>!select.disabled||role==='third').map(([role,select])=>[role,select.value]));
    for(const el of actions.children)el.disabled=true;
    roles.rescue_pool=rescue.value;
+   if(finalPanel.checked!==!!r.final_review_panel)roles.final_review_panel=finalPanel.checked?'1':'0';
    if(resumedOrder)roles.fallbacks=JSON.stringify(resumedOrder);
    if(operatorQA.value.trim())roles.operator_qa=operatorQA.value.trim();
    if(qaRound.checked)roles.new_qa_round='1';
@@ -924,7 +954,7 @@ function modelSummary(t,r){
  if(ws)field('Branch','work');
  field('Mode',config.audit?'Review only':({auto:'Build',resume:'Continue',revise:'Revise',replan:'Reset plan'}[config.operation]||'Build'));
  if(!ws)field('Project type',config.kind==='python'?'Python CLI':'Web');
- if(ws){field('Visual QA',!!config.visual_qa);field('Diagnostics',config.autonomy);field('Delegation',config.delegation);field('Context',config.context_tokens||16384);field('Output',config.output_tokens?Math.min(config.output_tokens,config.context_tokens/2):'Auto');field('Model timeout',(config.model_timeout||600)+' s')}
+ if(ws){field('Final review panel',!!config.final_review_panel);field('Visual QA',!!config.visual_qa);field('Diagnostics',config.autonomy);field('Delegation',config.delegation);field('Context',config.context_tokens||16384);field('Output',config.output_tokens?Math.min(config.output_tokens,config.context_tokens/2):'Auto');field('Model timeout',(config.model_timeout||600)+' s')}
  if(config.minutes!=null)field('Time budget',config.minutes+' min');
  field('Repair limit',config.repairs);
  if(ws){field('A/B',config.experiment||'off');field('Parallel edits',!!config.parallel_edits);field('Evidence review',!!config.evidence_review);field('Split large tasks',!!config.auto_split);field('Specialties',!!config.specialize);field('Profile',config.profile||'balanced');field('Prefer loaded',!!config.prefer_loaded);field('Adaptive budgets',!!config.adaptive);field('Smart routing',!!config.smart_route);field('Exploration',!!config.explore);field('Tool rounds',config.tool_rounds||0);field('Self-review',!!config.self_review)}
@@ -1331,6 +1361,55 @@ if(r.manager&&!r.audit&&!r.unchanged){
    for(const e of x.proof||[])add(section,'pre',e.file+' · '+e.quote);
    for(const old of x.retired||[])add(section,'small','Retired · '+old.required_changes.join(' / '))
   }
+  const plan=x.module_suite,legacy=x.module_queue;
+  const cases=plan?.cases||[],browser=(r.qa_cases||[]).filter(c=>r.qa_bindings?.[c.name]===x.task);
+  if(plan||legacy||browser.length){
+   const section=add(line,'details','');section.open=x.status==='active';
+   const done=cases.filter(c=>c.status==='VERIFIED_PASS').length;
+   add(section,'summary','Stage tests · '+(plan?done+' / '+cases.length+' passed · '+plan.status:legacy?'Module test':'')+(browser.length?' · '+browser.length+' browser':''));
+   if(plan?.detail)add(section,'small',plan.detail);
+   if(plan?.proposal&&!cases.length)for(const c of plan.proposal)add(section,'small','PENDING_REVIEW · '+c.name+' · '+c.check);
+   function ledger(q,parent){
+    for(const test of q?.tests||[]){
+     const row=add(parent,'details','');
+     add(row,'summary',test.status+' · '+test.purpose);
+     if(test.approval)add(row,'small','Approved by '+test.approval.reviewer+' · '+test.approval.reason);
+     if(test.result_reason)add(row,'p',test.result_reason);
+     if(test.dispute)add(row,'small','Disputed by '+test.dispute.reviewer+' · '+test.dispute.reason);
+     if(test.superseded_by)add(row,'small','Superseded by '+test.superseded_by.slice(0,12)+' · reviewed by '+(test.resolution?.reviewer||''));
+     for(const observation of test.resolution?.rows||[])add(row,'small',observation.decision+' · '+observation.old_name+' · '+observation.reason);
+     add(row,'pre',test.body);
+    }
+    for(const rejected of q?.rejected||[])add(parent,'small','REJECTED · '+rejected.reason);
+   }
+   for(const c of cases){
+    const row=add(section,'details','');
+    add(row,'summary',c.status+' · '+c.task+' ('+c.obligation+')');
+    add(row,'small',c.check);
+    if(c.detail)add(row,'p',c.detail);
+    const review=plan?.source_review?.find(v=>v.obligation===c.task);
+    if(review){
+     add(row,'small','Initial baseline review · '+review.reviewer+' · '+review.reason);
+     if(review.baseline)add(row,'pre',review.baseline.path+' · '+(review.baseline.absent?'New module; absent on baseline':review.baseline.quote));
+    }
+    const challenge=c.plan_challenge;
+    if(challenge){
+     add(row,'small','Baseline assumption review · '+challenge.reviewer+' · '+(challenge.blocked||challenge.decision)+' · '+challenge.reason);
+     if(challenge.decision==='reclassify'&&!challenge.blocked)add(row,'small',challenge.before+' to '+challenge.proposed+' · test verification still required');
+     if(challenge.source)add(row,'pre',challenge.source.path+' · '+(challenge.source.absent?'New module; absent on baseline':challenge.source.quote));
+    }
+    ledger(c.module_queue,row);
+   }
+   if(legacy)ledger(legacy,section);
+   for(const rejected of plan?.rejected||[])add(section,'small','PLAN REJECTED · '+rejected.reason);
+   for(const c of browser){
+    const result=(x.ticket_qa?.results||[]).find(q=>q.name===c.name)||(r.qa_results||[]).find(q=>q.name===c.name);
+    const row=add(section,'details','');
+    add(row,'summary',(result?.status||'PENDING')+' · '+c.name);
+    if(result?.detail)add(row,'p',result.detail);
+    add(row,'pre',JSON.stringify(c.steps,null,2));
+   }
+  }
   if(x.note)add(line,'span',x.note)
  }
  if(r.memory?.length){const history=add(board,'details','');add(history,'summary','Project memory · last '+r.memory.length);
@@ -1406,7 +1485,26 @@ if(r.qa_cases?.length){
   add(d,'pre',JSON.stringify(c.steps,null,2))
  })
 }
-if(r.workspace_final)add(o,'p','Final reviewer · '+r.diagnostician+' · '+r.workspace_final.decision+' · '+r.workspace_final.reason);
+if(r.workspace_final)add(o,'p',(r.workspace_final.panel_id?'Final review panel':'Final reviewer · '+r.diagnostician)+' · '+r.workspace_final.decision+' · '+r.workspace_final.reason);
+for(const [i,ticket] of (r.tickets||[]).entries()){
+ const history=ticket.final_review_panels||[];
+ if(!history.length)continue;
+ const active=history.find(x=>x.id===ticket.active_final_panel)||history.at(-1);
+ const panel=add(o,'details','');panel.open=ticket.status==='active';
+ add(panel,'summary','Final review panel · step '+(i+1)+' · '+active.status);
+ for(const round of [active,...[...history].reverse().filter(x=>x!==active)]){
+  const entry=add(panel,'details','');entry.open=round===active;
+  add(entry,'summary',(round.candidate||round.head||round.id||'').slice(0,12)+' · '+round.status+' · '+(round.votes||[]).length+'/3 opinions');
+  if(round.reason)add(entry,'p',round.reason);
+  for(const v of round.votes||[]){
+   const row=add(entry,'div','','card14');
+   add(row,'b',v.model+' · '+v.thinking+' · '+v.decision,v.decision==='pass'?'done':v.decision==='repair'?'failed':'');
+   add(row,'p',v.reason);
+   if(v.proposal)add(row,'p','Proposal · '+v.proposal);
+  }
+  for(const f of round.failures||[])add(entry,'small','Replaced · '+f.model+' · '+f.kind+(f.detail?' · '+f.detail:''));
+ }
+}
 if(r.test_output){const d=add(o,'details','');d.open=true;add(d,'summary','Python unittest');add(d,'pre',r.test_output)}
 renderExecutionLog(o,r);
 if(r.draft&&t.status==='failed'){const d=add(o,'details','');add(d,'summary','Rejected draft · inspect only');for(const [file,code] of Object.entries(r.draft)){add(d,'b',file);add(d,'pre',code)}}

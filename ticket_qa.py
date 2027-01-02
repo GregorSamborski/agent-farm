@@ -583,6 +583,24 @@ def classify(b,state,t,cases,report,progress,last,dispute=None,source=None):
     state["qa_owner"]="Developer"
 
 
+def candidate_runtime_error(t,cases,report,prior,bundle):
+    """A new source exception under a real browser action requires product repair.
+
+    Require a completed baseline observation and the same candidate error from
+    multiple scenarios. A harness exception, timeout or unknown source is not proof.
+    """
+    if not cases or not prior or len(prior[1])!=len(cases):return ""
+    errors=[]
+    for row,old in zip(report.get("qa_results",[]),prior[1]):
+        if row.get("status")!="UNVERIFIED" or old.get("status") not in ("PASS","FAIL"):continue
+        detail=str(row.get("detail",""))
+        match=re.search(r"(?:ReferenceError|TypeError): [^\n]+",detail)
+        paths=re.findall(r"https://preview\.invalid/([^\s():]+):\d+:\d+",detail)
+        if match and any(p in bundle and p.endswith((".js",".mjs")) for p in paths):errors.append(match[0])
+    if len(errors)>=2 and len(set(errors))==1:return errors[0]
+    return ""
+
+
 def stage(b,state,t,cases,bundle,entry,progress,comparison=None):
     t.pop("visual_results",None)
     import specialists
@@ -591,6 +609,11 @@ def stage(b,state,t,cases,bundle,entry,progress,comparison=None):
     report = auto.run_browser(bundle,b.game,entry,cases,progress)
     if report.get("issues"):
         return report,[]
+    if comparison and getattr(b,"autonomy",False):
+        if failure:=candidate_runtime_error(t,cases,report,prior,bundle):
+            comparison.compare(state,t,cases,report,prior)
+            t["ticket_qa"]=dict(results=report.get("qa_results",[]))
+            raise ValueError("Candidate runtime exception: "+failure)
     import visual_qa
     if not cases:
         if t.get("qa_joint_evidence"):

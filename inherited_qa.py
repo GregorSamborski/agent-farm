@@ -102,11 +102,16 @@ def probe(s,bundle,entry,game,progress):
 
 def compact(s):
     summary={k:s[k] for k in ("name","workspace_head","build_outcome","pause_reason","seconds","repairs",
-        "autonomy","delegation","rescue_pool","qa_comparison","qa_bindings","outcome_warnings","passed") if k in s}
+        "autonomy","delegation","rescue_pool","final_review_panel","qa_comparison","qa_bindings","outcome_warnings","passed") if k in s}
     summary["compact_export"]=True
+    if s.get("workspace_final"):summary["workspace_final"]=s["workspace_final"]
     summary["log"]=[str(line)[:450] for line in (s.get("log") or [])[-55:]]
     summary["provider_switches"]=(s.get("provider_switches") or [])[-8:]
     summary["tickets"]=[{k:t.get(k) for k in ("task","owner","status","total_tries")} for t in (s.get("tickets") or []) if isinstance(t,dict)]
+    for row,t in zip(summary["tickets"],(t for t in s.get("tickets",[]) if isinstance(t,dict))):
+        if t.get("final_review_panels"):
+            history=t["final_review_panels"]
+            row["final_review_panels"]=[next((p for p in history if p["id"]==t.get("active_final_panel")),history[-1])]
     summary["qa_results"]=[{k:r.get(k) for k in ("name","status","detail","failure_kind")} for r in (s.get("qa_results") or []) if isinstance(r,dict)]
     summary["qa_cases"]=[c for c in (s.get("qa_cases") or []) if isinstance(c,dict) and any(r["name"]==c["name"] and r["status"]!="PASS" for r in summary["qa_results"])]
     cp=s.get("workspace_checkpoint") or {}

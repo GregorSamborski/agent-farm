@@ -26,6 +26,8 @@ def merge(state,local):
             old=next((x for x in target if all(x[k]==row[k] for k in keys)),None)
             if old is None:target.append(row)
             else:
+                if bucket=="role_samples" and "format_calls" in row:
+                    old.setdefault("format_calls",old.get("calls",0))
                 for k,v in row.items():
                     if k not in keys:old[k]=old.get(k,0)+v
     state.setdefault("model_last",{}).update(local.get("model_last",{}))

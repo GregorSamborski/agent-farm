@@ -76,6 +76,9 @@ function draw(d){
  select.onchange=plot;redrawChart=plot;plot();add(s,'p','Up to 30 recent runs, oldest first. Scores reconstructed from cumulative history in the selected period. Hover for details.')}
  table('Ollama · all roles',['Model','Generation tok/s','Output tokens','Load s'],b.map(x=>[x.model,x.tps,x.out,x.load]),'Generation speed uses Ollama evaluation time only. Loading is already included in request time.');
  table('Developer breakdown',['Model','Group','Setting','Accepted','Preparation s','tok/s'],d.split.map(x=>[x.model,x.kind,x.value,x.wins+'/'+x.tries,x.seconds,x.tps]),'Thinking shows the requested attempt mode. Individual requests can fall back. Area is based on edited file types.');
+ table('Role effectiveness',['Model','Role','Points','Useful','Rejected / ineffective','Unresolved','Format only','Replies scored'],
+  (d.role_board||[]).map(x=>[x.model,x.role,x.score??'Unrated',x.useful,x.rejected,x.unresolved,x.format_score,x.calls]),
+  'Role points use settled worker evidence. A valid test that finds a product defect earns credit. Unresolved work is neutral. Format scores are provisional and not evidence of correct work.');
  table('Role activity',['Model','Role','Valid responses','Avg s','Output tokens'],d.roles.map(x=>[x.model,x.role,x.valid+'/'+x.calls,+(x.ms/1000/x.calls).toFixed(2),x.tokens]),'Response format compliance only. Role tracking depends on enabled settings.');
  table('Suspension history',['Model','Run','Started','Reason'],d.suspensions.map(x=>[x.model,x.run,new Date(x.date*1000).toLocaleString(),'Empty responses · run only']));
  showStats(statView);

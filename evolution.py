@@ -8,7 +8,7 @@ class Part(BaseModel):
     check:str=Field(min_length=4,max_length=220)
 
 class Breakdown(BaseModel):
-    parts:list[Part]=Field(max_length=3)
+    parts:list[Part]=Field(max_length=5)
 
 def writable(t):
     return t["kind"] in ("IMPLEMENT","FIX") and (t.get("directive") or {}).get("priority")!="P0" and not t.get("split_parent") and not t.get("split_tried")
@@ -20,7 +20,8 @@ def oversized(t):
 def split(b,state,tickets,n,progress,reason):
     import developer as d,workspace_tasks as wt
     t=tickets[n-1]
-    import workspace_plan
+    import workspace_plan,module_test_queue
+    if module_test_queue.outstanding(t,state.get("workspace_head","")):return False
     if (not b.auto_split or not writable(t) or b.cards
         or len(tickets)>=12 or state.get("split_calls",0)>=2):return False
     try:
@@ -39,7 +40,7 @@ def split(b,state,tickets,n,progress,reason):
     except (ValueError,httpx.HTTPError):
         parts=[]
     names={" ".join(x["task"].lower().split()) for x in tickets}
-    if not 2<=len(parts)<=13-len(tickets):parts=[]
+    if not 2<=len(parts)<=min(3,13-len(tickets)):parts=[]
     for p in parts:
         name=" ".join(p.task.lower().split())
         if not name or not p.check.strip() or name in names or wt.classify(p.task) in wt.READ:
@@ -71,12 +72,14 @@ def queue(tickets):
         if tickets[i] is t:i+=1
 
 def role(plan):
-    return {"guard_review":"Review","qa_scope":"QA coverage","coverage":"QA coverage","appeal":"Appeal","ruling":"Arbitration","architecture":"Architecture","review":"Review","qa_plan":"QA planning","qa_final":"Final review",
+    return {"guard_review":"Review","qa_scope":"QA coverage","coverage":"QA coverage","appeal":"Appeal","ruling":"Arbitration","architecture":"Architecture","review":"Review","qa_plan":"QA planning","qa_final":"Final review","qa_final_panel":"Final panel review",
         "visual_plan":"Visual QA","visual_review":"Visual QA","assign":"Planning","assess":"Acceptance",
+        "arbitrate":"Arbitration","delegate":"Delegation","qa_module_plan":"QA planning","qa_program":"QA program",
+        "qa_test_review":"Test review","qa_audit":"Test audit",
         "recovery":"Diagnosis","diagnose":"Diagnosis","split":"Decomposition","ws_edit":"Coding",
         "ws_lines":"Coding","ws_read":"Code reading","ws_tool":"Tools"}.get(plan)
 
-def collect(state,model,plan,elapsed,tokens,valid):
+def collect(state,model,plan,elapsed,tokens,valid,replied=True):
     name=role(plan)
     if not name:return
     stats=state.setdefault("role_samples",[])
@@ -84,7 +87,10 @@ def collect(state,model,plan,elapsed,tokens,valid):
     if row is None:
         row=dict(model=model,role=name,calls=0,valid=0,ms=0,tokens=0)
         stats.append(row)
-    for k,v in dict(calls=1,valid=int(valid),ms=round(elapsed*1000),tokens=tokens).items():row[k]+=v
+    row.setdefault("format_calls",row["calls"])
+    row.setdefault("no_reply",0)
+    for k,v in dict(calls=1,valid=int(valid),ms=round(elapsed*1000),tokens=tokens,
+                    format_calls=int(replied),no_reply=int(not replied)).items():row[k]+=v
 
 def history(key,team):
     import jobs as j
@@ -117,7 +123,8 @@ def pattern(reason):
 
 def valid_shape(plan,answer):
     import developer as d,automatic_qa as qa,specialists,recovery,visual_qa,workspace_build as wb,agent_tools
-    schema={"architecture":specialists.Architecture,"review":d.Verdict,"qa_plan":qa.Plan,
+    from final_review_panel import Opinion
+    schema={"qa_final_panel":Opinion,"architecture":specialists.Architecture,"review":d.Verdict,"qa_plan":qa.Plan,
         "qa_final":qa.Final,"visual_plan":visual_qa.Sequence,"visual_review":visual_qa.Review,
         "assign":d.QueuePlan,"assess":d.Decision,"recovery":recovery.Advice,"diagnose":d.Diagnosis,
         "split":Breakdown,"ws_edit":wb.Patch,"ws_lines":wb.RangePatch,"ws_read":wb.DelegatingSelection,
@@ -127,7 +134,16 @@ def valid_shape(plan,answer):
         from qa_scope import Mapping
         schema=Mapping
     schema=schema or SCHEMAS.get(plan)
-    if schema is None:return False
+    if schema is None:
+        import qa_lab,module_suite,delegation
+        variants={"arbitrate":(delegation.Assignment,), "delegate":(delegation.Reply,),
+                  "qa_module_plan":(module_suite.ModulePlan,), "qa_program":(qa_lab.Program,qa_lab.TestRepair),
+                  "qa_test_review":(qa_lab.DraftReview,qa_lab.RecoveryDiagnosis,module_suite.PlanReview,module_suite.PlanChallenge),
+                  "qa_audit":(qa_lab.Audit,module_suite.EvidenceAudit,module_suite.ReplacementAudit)}.get(plan,())
+        for option in variants:
+            try:option.model_validate_json(answer);return True
+            except (ValueError,TypeError):continue
+        return False
     try:schema.model_validate_json(answer)
     except (ValueError,TypeError):return False
     return True

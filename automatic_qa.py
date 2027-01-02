@@ -423,9 +423,10 @@ def save(root,state):
         lines.append("- [ ] UNVERIFIED "+row["name"].replace("\n"," ")+" ("+row["detail"]+")")
     (root/REPORT).write_text("\n".join(lines)+"\n")
 
-def final(b,state,stage,view,progress):
+def final(b,state,stage,view,progress,ticket=None):
     import developer as d
-    progress("Final review of workspace and QA",b.diagnostician,"Final reviewer")
+    if not (getattr(b,"final_review_panel",False) and ticket is not None):
+        progress("Final review of workspace and QA",b.diagnostician,"Final reviewer")
     files=dict(view["files"])
     for p in sorted(stage.rglob("*")):
         if p.is_file() and p.suffix.lower() in (".js",".mjs",".css",".html",".py"):
@@ -454,6 +455,17 @@ def final(b,state,stage,view,progress):
     if "readonly" in view:
         data["inspection"]=view["readonly"]
         msg+=" Read-only task. Report findings without editing. TEST requires observed evidence for every requested behaviour. A moving canvas alone does not prove individual game mechanics. Use unsure if coverage is incomplete. REVIEW assesses existing source. DIAGNOSE reports root cause and advice. For these two, pass means the requested analysis was completed."
+    if getattr(b,"final_review_panel",False) and ticket is not None:
+        import final_review_panel
+        # Do not let previous model verdicts influence independent ballots or
+        # create another vote round merely because guidance text changed.
+        data.pop("previous_attempt_advice",None)
+        data.pop("prior_final",None)
+        data["stages"]=[dict(task=t["task"],check=t["check"],status=t.get("status"),
+                             verification=t.get("verification") if t.get("status")=="done" else None,
+                             runtime_evidence=[{k:v for k,v in x.get("evidence",{}).items() if k in ("task","status","reason","baseline_failures","comparisons","test_id")} for x in t.get("module_tests",[])])
+                        for t in state.get("tickets",[])]
+        return final_review_panel.run(b,state,ticket,data,msg,progress)
     verdict=Final.model_validate_json(d.generate(model,msg,data,"qa_final"))
     if verdict.decision=="pass" and view.get("responsive",{}).get("status","PASS")!="PASS":
         verdict=Final(decision="unsure",reason="Responsive review: "+view["responsive"]["evidence"])

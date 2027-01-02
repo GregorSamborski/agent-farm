@@ -12,20 +12,72 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def rotation_candidates(b,state,author):
+    import model_rescue
+    team=[getattr(b,k,"") for k in ("manager_backup","reviewer","diagnostician","architect","qa_model","alternate","third","model")]
+    explicit=[m for m in getattr(b,"fallbacks",{}).get("manager",[]) if delegation.local(m)]
+    team+=explicit
+    if model_rescue.scope(b) in ("local","all"):
+        team+=[m for m in model_rescue.catalog(b,state) if delegation.local(m)]
+    return [m for m in delegation.available(b,state,list(dict.fromkeys(team)))
+            if m and m!=author and delegation.local(m)]
+
+
 def acting_model(b, state, ticket=None):
-    """Strategic handover is ticket-scoped and must remain explicitly configured."""
+    """Strategic handover remains scoped to the unfinished ticket and its permissions."""
     if ticket is None:
         ticket = next((t for t in state.get("tickets", []) if t.get("status") == "active"), {})
     acting = ticket.get("acting_foreman", {})
     primary = getattr(b, "manager", "")
-    backup = getattr(b, "manager_backup", "")
+    backup = acting.get("model")
     author = state.get("workspace_checkpoint", {}).get("candidate", {}).get("body", {}).get("actor")
-    if (getattr(b, "autonomy", False) and getattr(b, "delegation", False)
-            and acting.get("primary") == primary and acting.get("model") == backup
-            and backup and backup != primary and backup != author
-            and delegation.local(backup) and delegation.available(b, state, [backup])):
-        return backup
+    if not (getattr(b,"autonomy",False) and getattr(b,"delegation",False)
+            and acting.get("primary")==primary and backup and backup not in (primary,author)
+            and delegation.local(backup) and delegation.available(b,state,[backup])):
+        return primary
+    if backup==getattr(b,"manager_backup",""):return backup
+    if acting.get("strategy")=="performance":
+        # The selection was explicit and checkpointed. On changed configuration,
+        # do not retain an outsider when the operator restricts the pool.
+        import model_rescue
+        team=[getattr(b,k,"") for k in ("reviewer","diagnostician","architect","qa_model","alternate","third","model")]
+        team+=getattr(b,"fallbacks",{}).get("manager",[])
+        if backup in team or model_rescue.scope(b) in ("all","local"):return backup
     return primary
+
+
+def rotate(b,state,t,manager,author,history):
+    """Three consecutive settled no-progress choices by the actual foreman.
+    No extra action/retry budget and no automatic blame for transport.
+    """
+    if not getattr(b,"delegation",False):return manager
+    rotations=t.get("foreman_rotations",[])
+    if len(rotations)>=2:return manager
+    settled=[r for r in history if r.get("outcome") and r.get("manager")
+             and r.get("action") not in ("pause","handover")]
+    if len(settled)<3:return manager
+    last=settled[-3:]
+    actual=last[-1]["manager"]
+    if not all(r["manager"]==actual and r["outcome"] in ("ineffective","unverified") for r in last):
+        return manager
+    if any(r.get("trigger")==last[-1].get("memory_identity",last[-1].get("incident")) and r.get("from")==actual for r in rotations):
+        return manager
+    tried={actual,getattr(b,"manager",""),manager}
+    tried.update(r["to"] for r in rotations)
+    eligible=[m for m in rotation_candidates(b,state,author) if m not in tried]
+    if not eligible:return manager
+    import farm_stats
+    board=farm_stats.role_board([],state)
+    known={(r["model"],r["role"]):r for r in state.get("prior_role_board",[])}
+    known.update({(r["model"],r["role"]):r for r in board if r.get("score") is not None})
+    target=farm_stats.role_order(eligible,"manager",list(known.values()))[0]
+    reason="Three settled recovery decisions by the same foreman did not verify progress"
+    trigger=last[-1].get("memory_identity",last[-1].get("incident"))
+    t.setdefault("foreman_rotations",[]).append({"from":actual,"to":target,"trigger":trigger})
+    t["acting_foreman"]=dict(primary=getattr(b,"manager",""),model=target,reason=reason,strategy="performance")
+    state.setdefault("foreman_switches",[]).append(dict(stage="recovery",role="manager",primary=actual,backup=target,reason=reason))
+    state["log"].append("Foreman · performance rotation · "+actual+" to "+target)
+    return target
 
 
 def incident_key(evidence):
@@ -67,7 +119,8 @@ def settle(b,state,t,row,outcome,cause,observed=None):
     import farm_team
     metadata=dict(strategy=row["action"],manager=row.get("manager",""),
                   instruction=rec.clip(row.get("reason",""),350),outcome=outcome,
-                  cause=rec.clip(cause,350),incident=row.get("incident",""))
+                  cause=rec.clip(cause,350),incident=row.get("incident",""),
+                  identity=row.get("memory_identity"),capability=row.get("capability"))
     if observed is not None:
         metadata["observation"]=rec.clip(rec.clean(json.dumps(observed,ensure_ascii=False,default=str)),650)
     farm_team.journal(b,state,t,"recovery outcome",cause,metadata=metadata)
@@ -124,6 +177,7 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
     if not getattr(b, "autonomy", False) or repairs <= 0:
         return None
     manager = acting_model(b, state, t)
+    if not manager:return None
     history = t.setdefault("foreman_decisions", [])
     previous = phase_history(history,scope)
     incident = incident_key(evidence)
@@ -134,12 +188,22 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
                "The same observed failure remains after executing this strategy." if same else
                "The next attempt produced different evidence; the ticket is still unverified.",
                evidence.get("machine_failure",evidence.get("failure")))
-    import model_rescue
-    if not manager or not (model_rescue.scope(b)!="team" or delegation.available(b, state, [manager])
-                           or (external_models.external(manager) and delegation.manager_ready(b, state))):
-        return None
     used = {r["action"] for r in previous if r["incident"] == incident}
-    choices = {k: v for k, v in options.items() if k not in used}
+    # Memory may suppress an ineffective *identical* capability on an identical
+    # candidate and contract, even in a new checkpoint. Related/legacy history
+    # remains advisory; a provider failure or inconclusive result is not proof
+    # that the capability itself is ineffective.
+    import farm_team
+    candidate=state.get("workspace_checkpoint",{}).get("candidate",{}).get("body",{})
+    identity=fingerprint(dict(scope=scope,incident=incident,task=t.get("task"),
+        check=t.get("check"),contract=t.get("user_contract"),directive=t.get("directive"),
+        head=state.get("workspace_head"),candidate=candidate.get("diff"),author=author))
+    capabilities={k:fingerprint(v) for k,v in options.items()}
+    remembered=farm_team.recovery_history(b,state,identity,capabilities)
+    ineffective={k for k,v in remembered.items() if v["outcome"]=="ineffective"}
+    choices = {k: v for k, v in options.items() if k not in used|ineffective}
+    if ineffective:
+        state["log"].append("Foreman · memory excludes identical ineffective capabilities · "+", ".join(sorted(ineffective)))
     if not elastic and len(previous) >= MAX_DECISIONS:
         state["log"].append("Foreman · recovery exhausted for this scope · unchanged evidence or decision budget")
         return None
@@ -151,11 +215,18 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
     if not choices:
         state["log"].append("Foreman · no untried executable strategy for unchanged evidence")
         return None
+    before_rotation=manager
+    manager=rotate(b,state,t,manager,author,history)
+    if manager!=before_rotation:choices.pop("handover",None)
+    import model_rescue
+    if not manager or not (model_rescue.scope(b)!="team" or delegation.available(b, state, [manager])
+                           or (external_models.external(manager) and delegation.manager_ready(b, state))):
+        return None
     choices["pause"] = "Request specific operator input only when no safe executable strategy can resolve the blocker"
     old_scope=scope.removesuffix(":observed-v1")
     legacy=[r for r in history if scope!=old_scope and r.get("scope")==old_scope]
     recent=(legacy[-3:]+previous)[-5:]
-    packet = dict(task=t.get("task"), acceptance=t.get("check"), evidence=rec.scrub(evidence),
+    packet = dict(task=evidence.get("obligation_name",t.get("task")), acceptance=evidence.get("obligation",t.get("check")), evidence=rec.scrub(evidence),
                   previous=[dict(action=r["action"], reason=r["reason"], outcome=r.get("outcome","legacy_unverified"),
                                  outcome_reason=r.get("outcome_reason")) for r in recent],
                   repairs_left=repairs, decisions_left=repairs if elastic else MAX_DECISIONS-len(previous))
@@ -164,15 +235,22 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
               "Choose exactly one listed target and provide concrete instructions in reason. "
               "Do not repeat a strategy which failed on identical evidence. Prefer viable recovery over pause. "
               "Preserve the complete original criteria, existing regression tests and accepted commits. "
+              "If evidence identifies a focused obligation within a larger stage, give instructions only for that obligation; the remaining stage requirements have separate checks. "
               "Never approve, skip proof, weaken an assertion, execute commands or change the ticket contract. "
               "A failed product check requires product repair, not an easier test. Missing evidence is not a product defect. "
               "Chromium implements unchanged_canvas and unchanged_text as sampled stability actions; they compare fresh-page or before_step values through real waits and interactions. Never advise replacing them with guessed exact counter values.")
+    invalid=set()
     def ask(model):
         import developer as d
         cfg = b.model_copy(update={"model": model, "_think_slot": "manager"})
         progress("Foreman · choosing recovery strategy", model, "Manager")
         def request(note=""):
             data = dict(packet, choices=choices)
+            if remembered and delegation.local(model):
+                data["compatible_recovery_history"]=[
+                    dict(action=k,outcome=v["outcome"],cause=v.get("cause"),
+                         observation=v.get("observation")) for k,v in remembered.items()][:8]
+                data["compatible_history_rule"]="Same candidate, contract and capability. Prefer measured success; unverified is not failure or proof. All acceptance gates still apply."
             if context and delegation.local(model):
                 data["source_context"] = rec.scrub(context)
             return d.generate(cfg, prompt + note, data, "arbitrate")
@@ -191,6 +269,7 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
         except external_models.ProviderFailure as error:
             delegation.suspend(state, error)
         except ValueError:
+            invalid.add(model)
             state["log"].append("Foreman · no valid recovery decision")
         except rec.httpx.HTTPStatusError as error:
             if error.response.status_code!=400:raise
@@ -198,11 +277,23 @@ def choose(b, state, t, scope, evidence, options, progress, repairs, author=None
         return None
     def record(model, decision):
         row = dict(scope=scope, incident=incident, action=decision.target,
-                   reason=rec.clean(decision.reason), manager=model)
+                   reason=rec.clean(decision.reason), manager=model,
+                   memory_identity=identity,capability=capabilities.get(decision.target),decision_rules=78)
         history.append(row)
         state["log"].append("Foreman · " + row["action"] + " · " + row["reason"])
         return row
+    switch_start=len(state.get("provider_switches",[]))
     answer = ask(manager)
+    if not answer and manager in invalid and getattr(b,"delegation",False) and scope.startswith("module"):
+        tried={manager,author}
+        tried.update(r["backup"] for r in state.get("provider_switches",[])[switch_start:] if r.get("stage")=="arbitrate")
+        alternate=next((m for m in rotation_candidates(b,state,author) if m not in tried),None)
+        if alternate:
+            choices.pop("handover",None)
+            state["log"].append("Foreman · invalid decision handoff · "+manager+" to "+alternate)
+            state.setdefault("foreman_switches",[]).append(dict(stage="recovery",role="manager",primary=manager,
+                    backup=alternate,reason="Invalid decision after correction. Single decision handoff."))
+            answer=ask(alternate)
     if not answer:
         return None
     decision,actual = answer

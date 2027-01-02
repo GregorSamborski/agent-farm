@@ -155,7 +155,7 @@ def run_cases(browser,route,url,cases):
                         }catch(e){finish({error:'Invalid worker output: '+String(e).slice(0,160)})}
                     }
                 })""",dict(path=target,timeout=max(1,min(6000,int((deadline-time.monotonic())*1000)))))
-                if "sample" in payload and not errors:row.update(status="OBSERVED",sample=payload["sample"])
+                if "sample" in payload and not errors:row.update(status="OBSERVED",sample=payload["sample"],detail="Module observation returned")
                 else:row.update(detail=str(payload.get("error") or (errors[0] if errors else "Worker did not return observations"))[:220])
                 continue
             validated_selectors=set()

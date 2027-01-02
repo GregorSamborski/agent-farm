@@ -56,7 +56,7 @@ Start with [installation](#installation) and [your first project](#run-your-firs
 - Project planning and task decomposition
 - Up to three developers with automatic handover
 - Independent multi-model code reviews
-- Final review and automatic failure analysis
+- Final review and automatic failure analysis, with an optional three-model local thinking panel for workspace builds
 - Configurable repair budgets and automatic restarts
 - Multi-file workspaces and local build memory
 - Project versioning, checkpoints and continuation
@@ -435,3 +435,5 @@ available using `docker compose exec worker python -m farm_live`.
 The shell mounts repository-owned views from `ui/views/` in separate shadow
 roots. Standalone panel URLs still work. Include the whole `ui/` directory
 when deploying. Rebuild API and worker together after an update.
+
+Autonomous Workspace builds with Auto split and Automatic QA can divide complex implementation tickets into small verified stages. Each accepted stage becomes a commit, and the final child retains the original parent acceptance criteria. Resume preserves pending work; Retry step discards only the current unaccepted candidate. See [workspace projects](docs/projects.md#small-autonomous-stages).

@@ -56,7 +56,7 @@ def intent(b,state,t,actor,eligible,reason,kind,progress,repairs,diff,reads,outp
         responsive=state.get("responsive_review") or {}
         machine["layouts"]=responsive.get("layouts",[])
         machine["visual_status"]=responsive.get("status")
-    elif not failed or kind=="edit_validation":
+    elif not failed or kind in ("edit_validation","source_contract"):
         machine["reason"]=rec.clean(reason)[:500]
     scope="repair:"+state.get("workspace_head","")+":"+str(t.get("qa_round",0))
     packet=dict(machine_failure=machine,brief=rec.clip(rec.clean(b.prompt),1200),
@@ -68,6 +68,8 @@ def intent(b,state,t,actor,eligible,reason,kind,progress,repairs,diff,reads,outp
                 final=rec.scrub(state.get("workspace_final")),
                 instruction=("Use source repair only when actual code or evidence suggests a concrete improvement. "
                              "An uncertain final review can also be independently checked; do not shop for a pass." if kind=="final_uncertain" else
+                             "Two or more independent final panel reviewers voted repair. Consider each majority member's proposed correction and verification, not optional minority suggestions. Preserve accepted stages and all mandatory tests. A panel opinion is not a measured failure." if kind=="final_panel_repair" else
+                             "Independently corroborated source concern, not a measured test failure. Inspect cited staged code and exact requirement; preserve all test obligations." if kind=="source_contract" else
                              "Preserve passing behavior; make the smallest useful change or repair the genuinely disputed test."),
                 responsive=rec.clip(rec.clean(json.dumps(state.get("responsive_review"))),500))
     # Read actual staged source, even if the previous writer never requested it.

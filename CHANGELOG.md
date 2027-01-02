@@ -4,6 +4,47 @@ Releases are listed newest first. Each heading uses the version reported by the 
 
 ## Unreleased - Clean installation and repository maintenance
 
+- Proof audits select the required passing test by fingerprint and current candidate and baseline revision. Auditors can cite worker-generated test blocks. Reclassified cases require an independent assessment of the cited baseline evidence before acceptance. A retained category with a measured comparison rejection can trigger one focused correction on that revision. Existing disputes and expectations remain subject to replacement audit.
+
+- Reviewers can select worker-generated evidence IDs for baseline and candidate excerpts. The worker checks the selected text against actual source. A malformed module recovery choice after correction permits one temporary handoff to an eligible local foreman when delegation is enabled. Existing decision budgets and proof requirements still apply.
+
+- An unmeasured disputed probe no longer blocks review of a separate measured baseline contradiction. The reviewer can commission one focused correction. Existing disputes remain required until independent replacement audit. For repeated disputed failures the foreman can request a production source investigation. A second independent reviewer must confirm the same visible code before developer repair.
+
+- Ground new focused QA plans in actual accepted and candidate module source. Independently validate a baseline source reference for every retained obligation. Allow one narrow independent classification challenge per unfinished obligation and accepted head when an approved test's paired measurements contradict its preserve/change category. Retain the old rejection and unchanged acceptance criteria, replay the exact test through normal approval, execution and audit, and keep other settled proofs. Show the decision in Stage tests.
+
+- Optional final workspace review panel: require three distinct eligible local thinking-model opinions on the same evidence, ranked using reviewer effectiveness. Persist ballots and proposals in the ticket checkpoint; replace unavailable or malformed responders without replacing semantic dissent. Two matching votes after all three opinions determine the verdict, subject to mandatory QA. Send majority repair findings and individual proposals through the existing foreman repair controller. Resume retains valid votes for identical source and evidence.
+
+- Recover retained disputed test obligations after candidate changes rather than leaving them in PENDING outside both QA passes. Bound recovery by the focused contract and candidate revision, retaining prior decisions as context. Hand off independent proof rechecks on transport failure only, without rerunning measurements or relaxing independence.
+
+- Add role-specific effectiveness evidence to existing model-run statistics, an explicit Auto assign team preview, and bounded performance-based foreman rotation within the existing recovery scope and budget. Resolve numbered source excerpt ranges on the worker for focused diagnosis and independent confirmation instead of requiring models to transcribe quotes.
+
+- Read compatible durable recovery outcomes before foreman decisions; exclude identical ineffective capabilities without blacklisting changed contracts or candidates. Keep local history out of external fallbacks. Correct invalid grounded triage replies once, check stalled import evidence against the actual revision, and use explicitly authorized local recovery models for independent focused QA.
+
+- Share local inference transport quarantine across workspace roles until explicit Resume, retaining provider cooldowns and independent reviewer identities. Repeated failed module recovery drafts require grounded source-versus-test triage via the shared foreman before another draft. Preserve actual worker and blocked-resource errors rather than default browser timeout text.
+
+- Independently adjudicate disputed module test proofs on unfinished stages. Retain the old evidence and obligation until a new foreman-selected test is approved, measured and independently audited with explicit prior-observation mapping. Review retained execution failures for concrete test defects without treating timeouts as product failures.
+
+- Route exhausted focused module test diagnoses through the existing foreman recovery controller after the ordinary suite pass. Allow one independently gated draft or fresh source-versus-test diagnosis per decision, retain bounded decision history, and independently recheck older diagnosed evidence before accepting an unfinished stage. A disputed protected proof stays unverified.
+
+- Require an independent source-versus-test diagnosis before another focused module draft after two distinct semantic rejections on the same candidate. Reuse source corroboration and cap diagnosed test corrections at two; preserve outstanding tests and other obligations. Keep each draft scoped to its reviewed obligation and include accepted-source excerpts for preservation checks.
+
+- Prioritize changed source windows for module QA and distinguish independently corroborated source contract concerns from invalid drafts and measured failures. Keep source-blocked tests unverified, finish remaining obligations, and use existing candidate repair without bypassing execution.
+
+- Exclude a timed-out module test author or reviewer for the remaining stage test pass. Try an independent alternate reviewer against the retained draft when available. Preserve unverified work when no eligible reviewer remains; do not repeatedly call a failed model for subsequent obligations.
+
+- Review module plan obligations individually, retain valid items, and allow one bounded correction or reviewer handoff before pausing. Prefer two to four focused behavioral obligations, with a six-item limit for new plans. Require explicit missing coverage and prevent generic whole-plan rejection from discarding valid items.
+
+- Plan and independently review focused module obligations before creating tests. Execute all obligations serially, collect verified product failures before repair, retain verified test programs across candidate revisions, and expose stage test status, approvals, rejection reasons and assigned browser checks in the Developer queue. Normalize accidental outer measure declarations before test review. Browser scenario drafting and review remain on the existing pipeline.
+
+- Require independent approval of a direct JavaScript module test contract before offline execution. Persist a bounded one-at-a-time test ledger, rejected fingerprints and reasons, approval separate from verified results, and paired observations. Resume retains pending or approved tests; a verified product failure retains its required test and expectations through candidate repair, with renewed approval on changed source. Prevent task subdivision or alternate QA from silently replacing an outstanding case. Keep existing accepted tests and independent post-measurement review.
+
+- Repair measured but audit-rejected module probes with bounded exact snippet edits, retaining the best measured draft through failed repairs and Resume. Rank available local QA authors using observed module test results. Limit each local module generation or audit request to 120 seconds (or the configured shorter timeout) and let the QA controller own retries; rotate immediately on duplicate, empty, truncated or timed-out drafts. Keep independent measurements and acceptance unchanged.
+
+- Validate new module test syntax and explicit return before running. Retain rejected test bodies and exact failures for bounded local QA author handoff, including Resume from older inconclusive checkpoints. Require a distinct locally selected auditor; preserve candidate, accepted evidence and baseline comparison.
+
+- Decompose complex autonomous workspace tickets into bounded independently checked commits, retaining the original parent acceptance on the final part and earlier subtask regressions. Preserve explicit operator cards and pending candidates.
+- Route explicitly deterministic internal simulation checks to audited JavaScript worker measurements instead of generated HUD proxies. Archive obsolete unaccepted loss-to-wave proxies during subdivision. Treat repeated new source exceptions with completed baseline observations as candidate defects, not observation retries.
+
 - Normalize JavaScript worker observation messages from JSON text or structured data, validate their schema, and report baseline or candidate probe failures separately.
 - Require direct measurements for explicit JavaScript constructor assertions and pause inconclusive checks before developer repair.
 - Preview ordered workspace briefs and preserve 2 to 12 numbered tasks with nested details through assignment and recovery.

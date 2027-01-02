@@ -147,6 +147,7 @@ class Brief(BaseModel):
     explore:bool=False
     tool_rounds:int=Field(default=0,ge=0,le=5)
     self_review:bool=False
+    final_review_panel:bool=False
     cards: list[WorkspaceCard] = Field(default_factory=list,max_length=12)
     workspace: str = Field(default="",max_length=40)
     workspace_head: str = Field(default="",max_length=64)
@@ -684,7 +685,7 @@ def generate_once(b, instruction, data, plan=False):
     state=call_state.get()
     import farm_team
     data=farm_team.recall(b,state,data,plan)
-    track=b.workspace and b.specialize and state is not None
+    track=b.workspace and (b.specialize or plan=="qa_final_panel") and state is not None
     if track:
         import evolution
         def count():
@@ -692,10 +693,12 @@ def generate_once(b, instruction, data, plan=False):
         started=time.monotonic()
         before=count()
         valid=False
+        replied=False
     try:
         import recovery
         answer=recovery.role_call(b,instruction,data,plan,_generate)
         if track:
+            replied=True
             try:valid=evolution.valid_shape(plan,answer)
             except (TypeError,ValueError):pass
     except Exception as exc:
@@ -704,19 +707,19 @@ def generate_once(b, instruction, data, plan=False):
                 (state.get("activity") or {}).get("label","Request"))[:100]+" · "+type(exc).__name__
         raise
     finally:
-        if track:evolution.collect(state,b.model,plan,time.monotonic()-started,count()-before,valid)
+        if track:evolution.collect(state,b.model,plan,time.monotonic()-started,count()-before,valid,replied)
     if state is not None:
         state.setdefault("model_last",{})[b.model]=last_action(plan,answer)
     return answer
 
 
 def last_action(plan,answer):
-    labels={"qa_scope":"Checked ticket coverage","compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
+    labels={"qa_scope":"Checked ticket coverage","compare":"Compared candidate edits","split":"Assessed task size","architecture":"Mapped dependencies and risks","visual_plan":"Planned visual checks","visual_review":"Reviewed browser frames","delegate":"Considered handoff","arbitrate":"Resolved assignment","recovery":"Diagnosed failed attempt","qa_plan":"Planned browser tests","qa_final":"Final workspace review","qa_final_panel":"Final panel vote",False:"Proposed project files",True:"Proposed a plan","assign":"Assigned tasks",
         "assess":"Assessed stage","inspect":"Inspected source","review":"Reviewed changes",
         "patch":"Proposed edits","lines":"Proposed line edits","ws_read":"Selected source",
         "ws_edit":"Proposed edits","ws_lines":"Proposed line edits","choose":"Compared reports","independent":"Checked dependencies",
         "challenge":"Reviewed plan","final":"Final review","ballot":"Voted","diagnose":"Analysed failure"}
-    labels.update(qa_program="Proposed JS experiment",qa_audit="Reviewed module observations",qa_explore="Explored interface")
+    labels.update(qa_program="Proposed JS experiment",qa_audit="Reviewed module observations",qa_test_review="Reviewed test contract",qa_module_plan="Proposed focused module checks",qa_explore="Explored interface")
     label=labels.get(plan,"Model response")
     try:
         obj=json.loads(answer)
@@ -731,7 +734,7 @@ def last_action(plan,answer):
             detail=str(len(obj["defects"]))+" blockers"
         elif plan=="assess":
             detail=str(obj["action"])
-        elif plan in ("final","ballot","qa_final"):
+        elif plan in ("final","ballot","qa_final","qa_final_panel"):
             detail=str(obj["decision"])
         return (label+(" · "+detail if detail else ""))[:145]
     except (ValueError,KeyError,AttributeError,TypeError):
@@ -870,6 +873,10 @@ def _generate(b, instruction, data, plan=False):
         from automatic_qa import Plan,Final
         args["format"]=(Plan if plan=="qa_plan" else Final).model_json_schema()
         args["options"].update(num_ctx=16384,num_predict=4096)
+    if plan=="qa_final_panel":
+        from final_review_panel import Opinion
+        args["format"]=Opinion.model_json_schema()
+        args["options"].update(num_ctx=16384,num_predict=4096)
     if plan=="diagnose":
         args["format"]=Diagnosis.model_json_schema()
         args["options"].update(num_predict=4096,num_ctx=16384)
@@ -883,6 +890,8 @@ def _generate(b, instruction, data, plan=False):
     if plan in ("delegate","arbitrate"):
         from delegation import Reply,Assignment
         args["format"]=(Reply if plan=="delegate" else Assignment).model_json_schema()
+        if plan=="arbitrate" and isinstance(data,dict) and data.get("choices") and isinstance(data["choices"],dict):
+            args["format"]["properties"]["target"]["enum"]=list(data["choices"])
         args["options"].update(num_ctx=16384,num_predict=2048)
     if plan in ("visual_plan","visual_review"):
         from visual_qa import Sequence,Review
@@ -894,9 +903,27 @@ def _generate(b, instruction, data, plan=False):
         step["properties"]["selector"]["enum"]=["",*controls]
         step["required"]=["action","selector"]
         args["messages"][0]["content"]+=' For clicks selector must be a listed @number. Use an empty selector for keyboard and timing steps.'
-    if plan in ("qa_program","qa_explore","qa_audit"):
-        from qa_lab import Program,Explore,Audit
-        args["format"]={"qa_program":Program,"qa_explore":Explore,"qa_audit":Audit}[plan].model_json_schema()
+    if plan in ("qa_program","qa_explore","qa_audit","qa_test_review","qa_module_plan"):
+        from qa_lab import Program,Explore,Audit,TestRepair,DraftReview,RecoveryDiagnosis
+        from module_suite import ModulePlan,PlanReview,PlanChallenge,ReplacementAudit,EvidenceAudit
+        schema=PlanChallenge if plan=="qa_test_review" and isinstance(data,dict) and data.get("plan_challenge") else RecoveryDiagnosis if plan=="qa_test_review" and isinstance(data,dict) and data.get("recovery_triage") else ReplacementAudit if plan=="qa_audit" and isinstance(data,dict) and data.get("replacement_audit") else EvidenceAudit if plan=="qa_audit" and isinstance(data,dict) and data.get("evidence_recheck") else PlanReview if plan=="qa_test_review" and isinstance(data,dict) and data.get("plan_review") else TestRepair if plan=="qa_program" and isinstance(data,dict) and data.get("repair_test") else {"qa_program":Program,"qa_explore":Explore,"qa_audit":Audit,"qa_test_review":DraftReview,"qa_module_plan":ModulePlan}[plan]
+        args["format"]=schema.model_json_schema()
+        if plan=="qa_audit" and isinstance(data,dict) and data.get("test_blocks") and schema in (EvidenceAudit,ReplacementAudit):
+            fmt=args["format"]
+            fmt["properties"]["test_block_id"]["enum"]=["",*data["test_blocks"]]
+            fmt["properties"].pop("test_quote",None)
+            fmt["required"].append("test_block_id")
+            if data.get("classification_review"):
+                fmt["properties"]["classification_supported"]={"type":"boolean"}
+                fmt["required"].append("classification_supported")
+        if plan=="qa_test_review" and isinstance(data,dict):
+            ids=data.get("baseline_ids") if schema in (PlanChallenge,PlanReview) else data.get("source_ids")
+            if ids and (not data.get("source_confirmation") or data["source_confirmation"].get("evidence_id")):
+                obj=args["format"]["$defs"]["CaseReview"] if schema is PlanReview else args["format"]
+                fields=obj["properties"]
+                fields["evidence_id"]["enum"]=["",*ids]
+                obj["required"].append("evidence_id")
+                for key in ("baseline","path","line_start","line_end","quote"):fields.pop(key,None)
         args["options"].update(num_ctx=16384,num_predict=3500)
     if plan=="qa_probe":
         from ticket_qa import probe_schema
@@ -929,15 +956,30 @@ def _generate(b, instruction, data, plan=False):
             mode=value="low"
             state.setdefault("log",[]).append(f"Thinking profile · {b.model} · {plan} · low")
             state.get("activity",{}).update(thinking=mode)
+    strict_panel=plan=="qa_final_panel"
+    if strict_panel and (value is None or value is False):
+        raise ValueError("Thinking control unavailable for final panel")
+    module_qa=b.workspace and plan in recovery.MODULE_QA_STAGES
+    if module_qa:
+        # The module QA controller owns retries. Prefer short code generation
+        # where supported, while respecting models without thinking controls.
+        modes=thinking_modes(b.model) if b.model not in (unsupported_think.get() or ()) else []
+        if "off" in modes:mode,value="off",False
+        elif "low" in modes:mode,value="low","low"
+        if state is not None and state.get("activity"):state["activity"]["thinking"]=mode
     if value is not None:
         args["think"]=value
+    timeout=min(b.model_timeout,recovery.MODULE_QA_TIMEOUT) if module_qa else b.model_timeout if b.workspace else 600
     truncated=False
-    for attempt in range(2):
-        resp=recovery.request(b,args,b.model_timeout if b.workspace else 600,stage=plan)
+    for attempt in range(1 if module_qa or strict_panel else 2):
+        resp=recovery.request(b,args,timeout,stage=plan)
         if (resp.status_code == 400 and "think" in args
                 and re.search(r"\bthink(?:ing)?\b",resp.text,re.I)
                 and re.search(r"unsupported|not support|doesn't support|invalid|unknown|not allowed|must be|cannot unmarshal|not available",resp.text,re.I)):
             args.pop("think")
+            if module_qa or strict_panel:
+                if unsupported_think.get() is not None:unsupported_think.get().add(b.model)
+                raise ValueError("Model rejected thinking control; final panel requires thinking" if strict_panel else "Model rejected thinking control; retry without think in QA controller")
             state=call_state.get()
             if state is not None:
                 state["log"].append("Thinking rejected · retry without think · "+b.model)
@@ -974,8 +1016,8 @@ def _generate(b, instruction, data, plan=False):
                 if state is not None:state.setdefault("log",[]).append(f"Normalized native tool call · {plan}")
                 return result
             import inference_profile as ip
-            ip.notify(call_state.get(),b.model,plan,"empty","No output" if attempt or not b.workspace else "Retrying once")
-            if not b.workspace or attempt:
+            ip.notify(call_state.get(),b.model,plan,"empty","No output" if module_qa or strict_panel or attempt or not b.workspace else "Retrying once")
+            if module_qa or strict_panel or not b.workspace or attempt:
                 raise ValueError("Empty model response from "+b.model+" during "+str(plan))
             state=call_state.get()
             if state is not None:state.setdefault("log",[]).append("Empty response · one retry · "+b.model+" · "+str(plan))
@@ -986,6 +1028,8 @@ def _generate(b, instruction, data, plan=False):
                 elif "low" in modes:args["think"]="low"
             continue
         truncated=True
+        if module_qa:raise ValueError("Output truncated. Return a smaller module test or repair.")
+        if strict_panel:raise ValueError("Output truncated. Return a smaller structured response.")
         modes=[] if b.model in (unsupported_think.get() or ()) or (value is not None and "think" not in args) else thinking_modes(b.model)
         lower="off" if "off" in modes else "low" if "low" in modes else None
         if adaptive_on and not attempt and stretch>args["options"]["num_predict"]:
@@ -2302,6 +2346,20 @@ def mount(app):
                 "external": external_models.models(),
                 "free_external": external_models.models(True), "zero_budget": external_models.enforced()}
 
+    @app.get("/developer/team-recommendation")
+    def team_recommendation(zero_budget:bool=False,include_external:bool=False,automatic_qa:bool=True,visual:bool=False):
+        from cockpit import installed_models
+        import farm_stats,delegation,visual_qa
+        zero=zero_budget or external_models.enforced()
+        installed=[m for m in installed_models() if delegation.local(m) and external_models.text_model(m)]
+        models=installed+(external_models.models(zero) if include_external else [])
+        models=[m for m in dict.fromkeys(models) if external_models.text_model(m)
+                and not m.endswith((":cloud","-cloud"))]
+        team,warnings=farm_stats.recommend_team(models,installed,farm_stats.runs(j.engine),
+            automatic_qa,visual_qa.vision_catalog(installed) if visual else ())
+        if not team:raise HTTPException(422,"No eligible models")
+        return {"team":team,"warnings":warnings,"zero_budget":zero}
+
     @app.get("/developer/thinking")
     def thinking_options(model:str):
         from cockpit import installed_models
@@ -2343,6 +2401,9 @@ def mount(app):
             raise HTTPException(422,"Accept only the existing checkpoint without changing settings.")
         chains=roles.pop("fallbacks",None)
         rescue=roles.pop("rescue_pool",None)
+        review_panel=roles.pop("final_review_panel",None)
+        if review_panel not in (None,"1","0"):
+            raise HTTPException(422,"Invalid final review panel setting")
         operator_qa=roles.pop("operator_qa","").strip()
         qa_round=roles.pop("new_qa_round","")
         if qa_round not in ("","1"):
@@ -2361,7 +2422,10 @@ def mount(app):
         if any(role not in ("manager_backup","vision_model","alternate","third") and not name and getattr(original,role) for role,name in roles.items()):
             raise HTTPException(422,"Choose a replacement for every assigned role.")
         data=original.model_dump()
+        if mode=="accept" and original.final_review_panel:
+            raise HTTPException(422,"Final review panel requires three independent opinions.")
         data.update(roles)
+        if review_panel is not None:data["final_review_panel"]=review_panel=="1"
         if rescue is not None:data["rescue_pool"]=rescue
         if chains is not None:
             try:data["fallbacks"]=json.loads(chains)
@@ -2379,6 +2443,8 @@ def mount(app):
 
         if b.experiment!="off" and not b.workspace:raise HTTPException(422,"A/B requires a workspace")
         if b.experiment=="off":b.parallel_edits=False
+        if b.final_review_panel and (not b.workspace or not b.manager or not b.autonomy):
+            raise HTTPException(422,"Final review panel requires a workspace, foreman and Autonomy")
         if b.cards and not b.workspace:raise HTTPException(422,"Cards require a workspace")
         if b.workspace:
             if not source and not b.cards:

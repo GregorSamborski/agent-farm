@@ -114,3 +114,14 @@ class WorkerTransport(unittest.TestCase):
         for body, error in cases:
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, error):
                 self.sample(body)
+
+
+class ModuleFailureDetails(unittest.TestCase):
+    def test_worker_error_not_hidden_by_default_browser_timeout(self):
+        from unittest.mock import patch,Mock
+        import qa_lab
+        report=dict(issues=["Missing or blocked resource: https://preview.invalid/game.js"],
+                    qa_results=[dict(status="OBSERVED",detail="Browser time budget exceeded",sample='{"error":"Failed to fetch dynamically imported module"}')])
+        with patch("automatic_qa.run_browser",return_value=report):
+            with self.assertRaisesRegex(ValueError,"Module error: Failed to fetch"):
+                qa_lab.sample({},"return [];",Mock())

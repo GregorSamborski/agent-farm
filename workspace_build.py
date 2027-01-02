@@ -611,6 +611,9 @@ def _pass(key,b,attempt,state):
         if b.specialize and not resume:
             team=pool+[b.manager,b.reviewer,b.qa_model,b.architect,b.diagnostician]
             state["prior_roles"],state["prior_patterns"]=evolution.history(key,team)
+        if b.autonomy and (b.delegation or b.final_review_panel):
+            import farm_stats
+            state["prior_role_board"]=farm_stats.role_board(farm_stats.runs(j.engine,exclude=key))
         past,speed=[],{}
         if b.smart_route or b.specialize:
             past,speed=adaptive.history(key,pool)
@@ -723,6 +726,9 @@ def _pass(key,b,attempt,state):
         comparison=None
         for number,t in evolution.queue(tickets):
             if t["status"]=="done":continue
+            import workspace_subtasks
+            if not approval and workspace_subtasks.split(b,state,tickets,number,suite,progress):
+                continue
             state.pop("restart_guidance",None)
             if t.get("restart_strategy"):state["restart_guidance"]=t["restart_strategy"]
             t.update(status="active",tries=t.get("tries",0) if recovered else 0)
@@ -735,7 +741,13 @@ def _pass(key,b,attempt,state):
                         running(db,key,attempt)
                         root,_,_=baseline(db,b.workspace,head)
                         shutil.copytree(root,stage)
-                    repairs=wt.run(b,state,t,stage,progress,suite,number==len(tickets),repairs)
+                    try:
+                        repairs=wt.run(b,state,t,stage,progress,suite,number==len(tickets),repairs)
+                    except InterruptedError:
+                        if b.final_review_panel and state.get("workspace_final",{}).get("panel_id"):
+                            # A read-only final stage cannot rewrite accepted commits.
+                            prevent_retry=True
+                        raise
                     with j.engine.begin() as db:
                         running(db,key,attempt)
                         baseline(db,b.workspace,head)
@@ -839,7 +851,9 @@ def _pass(key,b,attempt,state):
                         payload["repair_history"]=guard.hint(t)
                     if t.get("split_parent"):
                         payload["parent_goal"]=t["split_parent"]
-                        payload["scope"]="Implement only part "+t["part"]+". Keep the project runnable. Preserve parent restrictions."
+                        payload["scope"]="Implement only part "+t["part"]+". Keep the project runnable. Preserve parent restrictions. Earlier accepted parts are already in the current source; do not reimplement them."
+                        if t.get("subdivision"):
+                            payload["accepted_subtasks"]=workspace_subtasks.context(state,t)
                     if b.specialize and feedback:
                         category=evolution.pattern(feedback[-1])
                         if state["prior_patterns"].get(category):
@@ -1035,7 +1049,15 @@ def _pass(key,b,attempt,state):
                         created=creation_paths(t,stage)
                         report={}
                         verified=structure_check(t,stage,outputs)
+                        import module_test_queue
+                        required_module=module_test_queue.outstanding(t,head)
+                        if required_module:
+                            if suite is None or not entry or not b.autonomy:
+                                tq.block(state,"Outstanding module test needs a web entry, Autonomy and Automatic QA")
+                            verified=False  # Never take scaffold shortcut around a required case.
                         if approval:
+                            if required_module:
+                                tq.block(state,"Operator acceptance cannot replace an outstanding module test")
                             if not entry or not last or not suite or not state.get("worker_suite_ready"):
                                 raise tq.Blocked("Approval cancelled: missing web checks")
                             progress("Operator acceptance · verifying unchanged candidate and baseline")
@@ -1073,6 +1095,7 @@ def _pass(key,b,attempt,state):
                                         and t.get("kind") not in ("REVIEW","DIAGNOSE")):
                                     tq.block(state,"No grounded executable evidence for the current ticket",tq.InvalidDraft)
                             if suite is not None and not last:
+                                workspace_subtasks.browser_regressions(b,state,t,suite,bundle,entry,progress)
                                 progress(f"Ticket {number} · {len(scoped)} assigned browser checks","Chromium","QA")
                                 report,qa_errors=tq.stage(b,state,t,scoped,bundle,entry,progress,comparison)
                                 errors.extend(qa_errors)
@@ -1209,9 +1232,9 @@ def _pass(key,b,attempt,state):
                             if decision.action!="accept" or block or decision.criteria_met is False:
                                 errors.append(block or decision.reason)
                         if (suite is not None and entry and not verified and not scoped and not errors
-                                and not (b.reviewer or b.manager or (last and b.diagnostician))):
+                                and not (b.reviewer or b.manager or (last and (b.diagnostician or b.final_review_panel)))):
                             tq.block(state,"no ticket scenario or independent review available")
-                        if last and b.diagnostician and not errors:
+                        if last and (b.diagnostician or b.final_review_panel) and not errors and (not b.final_review_panel or not incomplete):
                             try:
                                 if (entry and suite is not None and b.visual_qa and b.automatic_qa
                                         and not b.game and any(word in b.prompt.lower() for word in
@@ -1220,14 +1243,28 @@ def _pass(key,b,attempt,state):
                                     state["responsive_review"]=view["responsive"]
                                 final_cfg=b
                                 independent=t.get("final_recheck",{})
-                                if (independent.get("candidate")==checkpoint.digest(diff) and
+                                if (not b.final_review_panel and independent.get("candidate")==checkpoint.digest(diff) and
                                         independent.get("model") in delegation.available(b,state,[b.reviewer,b.qa_model,b.manager_backup])):
                                     final_cfg=b.model_copy(update={"diagnostician":independent["model"]})
                                     view["prior_final"]=independent.get("previous")
                                 t.pop("final_recheck",None)
-                                verdict=auto.final(final_cfg,state,stage,view,progress)
+                                verdict=auto.final(final_cfg,state,stage,view,progress,ticket=t)
                             except ValueError as exc:
                                 raise InterruptedError("Final review incomplete: "+str(exc)[:240])
+                            if b.final_review_panel and verdict.decision=="unsure":
+                                prevent_retry=True
+                                raise InterruptedError("Final review needs operator review · pending candidate retained: "+verdict.reason)
+                            if b.final_review_panel and verdict.decision=="repair":
+                                # Panel objections and individual proposals go to the
+                                # existing foreman repair controller, including on Resume.
+                                plan=providers.intent(b,state,t,actor,eligible,verdict.reason,"final_panel_repair",
+                                    progress,repairs,diff,reads,outputs,report,stage,manifest["paths"])
+                                if plan:
+                                    repairs-=1
+                                    replay=None
+                                    continue
+                                prevent_retry=True
+                                raise InterruptedError("Final panel repair awaiting foreman · pending candidate retained: "+verdict.reason)
                             if verdict.decision=="unsure":
                                 plan=providers.intent(b,state,t,actor,eligible,verdict.reason,"final_uncertain",
                                     progress,repairs,diff,reads,outputs,report,stage,manifest["paths"],
@@ -1321,7 +1358,9 @@ def _pass(key,b,attempt,state):
                                 state["log"].append("Repair edit rejected · previous candidate retained · "+recovery.clean(exc)[:180])
                                 kind="edit_validation"
                                 diff=diff if diff else str(intent.get("evidence",{}))[:1800]
-                            else:kind="product"
+                            else:
+                                from qa_lab import SourceContractGap
+                                kind="source_contract" if isinstance(exc,SourceContractGap) else "product"
                             plan=providers.intent(b,state,t,actor,eligible,str(exc),kind,progress,
                                 repairs,diff,reads,outputs,report,stage,manifest["paths"])
                             if plan:
@@ -1353,6 +1392,9 @@ def _pass(key,b,attempt,state):
                         category=evolution.pattern(reason)
                         if b.specialize and category:t["failure_category"]=category
                         if repairs and fresh and elapsed_write is None and (category=="size" or (category and t["tries"]>=2)):
+                            if workspace_subtasks.split(b,state,tickets,number,suite,progress):
+                                repairs-=1
+                                break
                             if evolution.split(b,state,tickets,number,progress,reason[:240]):
                                 repairs-=1
                                 break

@@ -65,6 +65,50 @@ class Rescue(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_call(cb)
         self.assertEqual(cb.call_count,1)
 
+    def test_transport_quarantine_shared_across_roles(self):
+        import delegation
+        self.b.rescue_pool="team"
+        cb=Mock(side_effect=httpx.ReadTimeout("Ollama stream deadline exceeded"))
+        with self.assertRaises(httpx.ReadTimeout):self.run_call(cb,"qa_program")
+        self.assertNotIn("dev",delegation.available(self.b,self.s,["dev","other"]))
+        self.assertEqual(self.s["transport_unavailable"]["dev"]["stage"],"qa_program")
+        other=Mock(return_value="ok")
+        with self.assertRaises(delegation.ModelUnavailable):self.run_call(other,"review")
+        other.assert_not_called()
+        self.b.model="other"
+        self.assertEqual(self.run_call(other,"review"),"ok")
+        self.assertNotIn("other",self.s["transport_unavailable"])
+
+    def test_local_qa_pool_expands_only_with_explicit_permission(self):
+        import qa_lab
+        self.b.delegation=True
+        self.b.rescue_pool="all"
+        self.b.qa_model="dev"
+        self.s["transport_unavailable"]={"extra":{}}
+        pool=qa_lab.local_pool(self.b,self.s)
+        self.assertIn("other",pool)
+        self.assertNotIn("extra",pool)
+        self.assertNotIn("gemini-api::extra",pool)
+        self.assertNotIn("hidden:cloud",pool)
+        cfg=qa_lab.local_config(self.b,"other","reviewer")
+        self.assertEqual(cfg.model,"other")
+        self.assertEqual(cfg.rescue_pool,"team")
+        self.b.rescue_pool="team"
+        self.assertEqual(qa_lab.local_pool(self.b,self.s),["dev"])
+        self.b.rescue_pool="all"
+        self.b.delegation=False
+        self.assertEqual(qa_lab.local_pool(self.b,self.s),["dev"])
+
+    def test_external_fallback_does_not_receive_compatible_local_history(self):
+        self.b.rescue_pool="all"
+        self.b.model="chief"
+        self.local=[]
+        cb=Mock(side_effect=[httpx.ReadTimeout("timeout"),"ok"])
+        data=dict(task="Site",compatible_recovery_history=[dict(outcome="verified")],compatible_history_rule="local")
+        self.assertEqual(farm_team.dispatch(self.b,self.s,"",data,"arbitrate",cb),"ok")
+        self.assertEqual(cb.call_args.args[0].model,"gemini-api::extra")
+        self.assertEqual(cb.call_args.args[2],{"task":"Site"})
+
     def test_outcomes(self):
         for status,label,passed,reason,notes in [
             ("done","DONE",True,"",[]),("done","DONE_WITH_WARNINGS",True,"",["optional"]),

@@ -56,6 +56,11 @@ const collect=(node,f)=>[...(f(node)?[node]:[]),...(node.children||[]).flatMap(x
   await resume.onclick();
   assert.equal(calls.at(-1).body.alternate,'');
   assert.equal(calls.at(-1).body.third,'');
+  const panelToggle=collect(panel,e=>e.tag==='label'&&(e.children||[]).some(x=>x.textContent?.includes('Final review panel')))[0];
+  const checkbox=collect(panelToggle,e=>e.tag==='input')[0];
+  checkbox.checked=true;
+  await resume.onclick();
+  assert.equal(calls.at(-1).body.final_review_panel,'1');
  }
  console.log('PASS: add Developer 2 and 3, clear optional slots, keep Zero Budget filtering');
 })().catch(err=>{console.error(err);process.exit(1)});

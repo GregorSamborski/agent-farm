@@ -191,6 +191,7 @@ def fork(state, brief, source, mode):
                       "compared","ticket_qa","visual_results","qa_comparison"):
             if malformed and field in ("ticket_qa","qa_comparison"):continue
             ticket.pop(field,None)
+        if ticket.get("total_tries",0)>=2:ticket["subdivision_requested"]=True
         ticket.update(tries=0,total_tries=0)
         saved.pop("empty_writes",None)
         saved["seconds"]=0
@@ -216,6 +217,8 @@ def fork(state, brief, source, mode):
                 continue
             slot=next((k for k in ("model","alternate","third") if saved.get(k)==t.get("owner")),"model")
             t["owner"]=getattr(brief,slot) or brief.model
+    # An explicit Resume may reconsider local transport availability; preserve the evidence and provider cooldowns.
+    saved.pop("transport_unavailable",None)
     saved.update(brief.model_dump())
     saved.update(passed=False,issues=[],_manual_resume=mode)
     for field in ("build_outcome","outcome_warnings","last_write_model","pause_reason","activity","failure_trace","restart_id","_worker_resume"):

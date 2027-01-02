@@ -4,6 +4,9 @@ from typing import Literal
 from pydantic import BaseModel,Field
 import httpx
 
+MODULE_QA_STAGES=("qa_program","qa_audit","qa_test_review","qa_module_plan")
+MODULE_QA_TIMEOUT=120
+
 class Advice(BaseModel):
     owner:Literal["Developer","Manager","Reviewer","QA","Infrastructure"]
     cause:str=Field(min_length=3,max_length=600)
@@ -30,7 +33,7 @@ def clip(s,n):
 def trace(exc):
     return clean("".join(traceback.format_exception(type(exc),exc,exc.__traceback__)))
 
-def tracked_post(state,b,args,timeout):
+def tracked_post(state,b,args,timeout,force_stream=False):
     started=time.monotonic()
     response=None
     observer=None
@@ -45,7 +48,7 @@ def tracked_post(state,b,args,timeout):
             import farm_live
             from contextlib import nullcontext
             viewer=None if state and state.get("parallel_trial") else farm_live.connect()
-            if viewer is None and observer is None:
+            if viewer is None and observer is None and not force_stream:
                 response=httpx.post("http://ollama:11434/api/chat",json=dict(args),timeout=timeout)
             else:
                 with viewer if viewer is not None else nullcontext():
@@ -99,7 +102,9 @@ def request(b,args,timeout,stage=None):
     state=d.call_state.get()
     local=not external_models.external(args.get("model"))
     managed=local and b.workspace and stage is not None
-    autonomous=b.workspace and b.autonomy and state is not None
+    module_qa=managed and stage in MODULE_QA_STAGES
+    if module_qa:timeout=min(timeout,MODULE_QA_TIMEOUT)
+    autonomous=b.workspace and b.autonomy and state is not None and not module_qa and stage!="qa_final_panel"
     if managed:
         identity,floor,width=ip.configure(b,args,stage,state)
     changed=False
@@ -111,7 +116,8 @@ def request(b,args,timeout,stage=None):
         response=None
         failure=None
         try:
-            response=tracked_post(state,b,args,min(timeout,remaining))
+            if module_qa:response=tracked_post(state,b,args,min(timeout,remaining),force_stream=True)
+            else:response=tracked_post(state,b,args,min(timeout,remaining))
         except external_models.ProviderFailure as exc:
             status=exc.status
             if (status==400 and state is not None and b.workspace and b.model.startswith(external_models.GEMINI)

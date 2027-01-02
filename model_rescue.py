@@ -3,6 +3,7 @@ import time,json
 from pydantic import ValidationError
 from inference_profile import VisualCapacity
 import httpx
+from starlette.exceptions import HTTPException
 import external_models as ext
 import delegation
 
@@ -17,7 +18,7 @@ def catalog(b,state):
     try:
         from cockpit import installed_models
         local=[m for m in installed_models() if delegation.local(m)]
-    except (ImportError,OSError,RuntimeError,ValueError,httpx.HTTPError):
+    except (ImportError,OSError,RuntimeError,ValueError,httpx.HTTPError,HTTPException):
         local=[]
         state.setdefault("log",[]).append("Recovery · local catalogue unavailable")
     remote=ext.models(zero) if scope(b)=="all" else []
@@ -34,7 +35,16 @@ def retryable(exc):
     if isinstance(exc,(ext.ProviderFailure,httpx.TransportError,ValidationError,json.JSONDecodeError,VisualCapacity)):return True
     if isinstance(exc,httpx.HTTPStatusError):
         return exc.response.status_code in (400,401,403,404,408,429) or exc.response.status_code>=500
-    return isinstance(exc,ValueError) and str(exc).startswith(("Empty model response","Output truncated","Invalid model response","Invalid native tool reply"))
+    return isinstance(exc,ValueError) and str(exc).startswith(("Empty model response","Output truncated","Invalid model response","Invalid native tool reply","Model rejected thinking control","Thinking control unavailable","Ollama: ","Incomplete Ollama stream"))
+
+def record_failure(state,model,exc,plan):
+    """Shared inference failure policy; callers choose their permitted identities."""
+    if isinstance(exc,ext.ProviderFailure):delegation.suspend(state,exc)
+    elif isinstance(exc,httpx.TransportError):delegation.transport_failure(state,model,exc,plan)
+    elif isinstance(exc,ValueError) and str(exc).startswith("Incomplete Ollama stream"):
+        delegation.transport_failure(state,model,httpx.ReadError("Incomplete Ollama stream"),plan)
+    else:state.setdefault("rate_limit_until",{})[model]=time.time()+45
+    state.setdefault("log",[]).append(f"Model unavailable · {model} · {type(exc).__name__}")
 
 
 def invoke(b,state,instruction,data,plan,call,role,vision=False):
@@ -68,8 +78,9 @@ def invoke(b,state,instruction,data,plan,call,role,vision=False):
             try:
                 calls+=1
                 payload=data
-                if ext.external(model) and isinstance(data,dict) and "source_context" in data:
-                    payload={k:v for k,v in data.items() if k!="source_context"}
+                if ext.external(model) and isinstance(data,dict):
+                    payload={k:v for k,v in data.items() if k not in
+                             ("source_context","compatible_recovery_history","compatible_history_rule")}
                 reply=call(cfg,instruction,payload,plan)
                 if isinstance(reply,str) and not reply.strip():raise ValueError("Empty model response")
                 if role=="developer" and plan in ("ws_edit","ws_lines"):
@@ -81,9 +92,7 @@ def invoke(b,state,instruction,data,plan,call,role,vision=False):
             except (ext.ProviderFailure,httpx.HTTPError,ValueError,VisualCapacity) as exc:
                 if not retryable(exc):raise
                 last=exc
-                if isinstance(exc,ext.ProviderFailure):delegation.suspend(state,exc)
-                else:state.setdefault("rate_limit_until",{})[model]=time.time()+45
-                state["log"].append(f"Model unavailable · {model} · {type(exc).__name__}")
+                record_failure(state,model,exc,plan)
         if model==primary:
             enabled=catalog(b,state)
             explicit=getattr(b,"fallbacks",{}).get(role,[])

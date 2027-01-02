@@ -25,9 +25,10 @@ class Direct(unittest.TestCase):
         b=Mock(autonomy=True,qa_model="qa",reviewer="critic",model="qa")
         replies=['{"method":"browser","body":"","purpose":"wave"}',
                  '{"method":"javascript","body":"return []","purpose":"test"}',
+                 '{"decision":"approve","reason":"Valid contract"}',
                  '{"decision":"complete","reason":"checked"}']
         rows=[dict(speed=dict(actual=n,expected=2)) for n in (1,2)]
         with patch("delegation.available",return_value=["qa","critic"]),patch("delegation.local",return_value=True),patch("developer.generate",side_effect=replies),patch("qa_lab.sample",side_effect=rows):
-            proof=qa_lab.run(b,self.s,self.t,suite,{"src/enemy.js":{"data":""}},"",[],{},lambda:(None,{}),Mock(),False)
+            proof=qa_lab.run_single(b,self.s,self.t,suite,{"src/enemy.js":{"data":""}},"",[],{},lambda:(None,{}),Mock(),False)
         self.assertEqual(proof[0]["status"],"PASS")
         self.assertEqual(suite,[dict(name="saved")])

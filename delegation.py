@@ -4,6 +4,7 @@ from pydantic import BaseModel,Field
 import recovery as rec
 
 import time
+import httpx
 import external_models as ext
 
 
@@ -17,7 +18,62 @@ def available(b,state,models):
     deadlines = state.get("rate_limit_until",{})
     zero = getattr(b,"zero_budget",False) or ext.enforced()
     return [m for m in models if m and ext.text_model(m) and deadlines.get(m,0)<=now
+            and m not in state.get("transport_unavailable",{})
             and (not zero or local(m) or m==ext.FREE)]
+
+
+class ModelUnavailable(httpx.NetworkError):
+    """Selected identity was already excluded by shared transport recovery."""
+
+
+def transport_failure(state,model,error,stage,unavailable=None):
+    """Record actual transport failures once across all roles until explicit Resume."""
+    if isinstance(error,ext.ProviderFailure):
+        # Provider cooldown policy remains time-based, not a local quarantine.
+        if unavailable is not None:unavailable.add(model)
+        return
+    if not isinstance(error,httpx.TransportError):return
+    if unavailable is not None:unavailable.add(model)
+    if not local(model):return
+    blocked=state.setdefault("transport_unavailable",{})
+    if model not in blocked:
+        blocked[model]=dict(stage=str(stage),kind="timeout" if isinstance(error,httpx.TimeoutException) else "connection",
+                            detail=rec.clean(error)[:180])
+        state.setdefault("log",[]).append("Shared recovery · "+model+" unavailable until Resume · "+str(stage))
+
+
+def guarded_call(b,state,instruction,data,plan,call):
+    """One identity-preserving transport boundary; callers own role permissions."""
+    if state is None or not getattr(b,"workspace",None) or not getattr(b,"autonomy",False):
+        return call(b,instruction,data,plan)
+    if b.model in state.get("transport_unavailable",{}):
+        raise ModelUnavailable("Model already unavailable in this run: "+b.model)
+    try:return call(b,instruction,data,plan)
+    except httpx.TransportError as error:
+        transport_failure(state,b.model,error,plan)
+        raise
+
+
+
+def independent_call(b,state,models,excluded,unavailable,stage,call,limit=2):
+    """Retry transport only with a distinct eligible local actor and same evidence.
+
+    Semantic decisions, including adverse verdicts, are returned immediately.
+    The caller continues to own the validation and independence requirements.
+    """
+    last=None
+    for model in [m for m in available(b,state,list(dict.fromkeys(models)))
+                  if m and local(m) and m not in excluded and m not in unavailable][:limit]:
+        if model in unavailable or not available(b,state,[model]):continue
+        try:
+            return model,call(model)
+        except (ext.ProviderFailure,httpx.TransportError) as error:
+            last=error
+            if isinstance(error,ext.ProviderFailure):suspend(state,error)
+            transport_failure(state,model,error,stage,unavailable)
+            state.setdefault("log",[]).append("Independent review · transport handoff · "+model+" · "+str(stage))
+    if last:raise last
+    raise ValueError("No eligible independent local reviewer")
 
 
 def manager_ready(b,state):

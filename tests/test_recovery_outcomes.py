@@ -120,6 +120,42 @@ class Outcomes(unittest.TestCase):
                 fc.settle(self.b,self.state,self.t,row,"ineffective","Duplicate")
                 self.assertEqual(len(json.loads(path.read_text())),1)
 
+    def test_persisted_identical_failure_changes_next_recovery_choices(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",{"AGENT_FARM_MEMORY_DIR":tmp}):
+            self.state["workspace_head"]="accepted"
+            options={"replan":"new test","delegate":"independent author"}
+            evidence={"machine_failure":{"error":"actual assertion"}}
+            choose=lambda t,state,opts=options:fc.choose(self.b,state,t,"qa:fp:0",evidence,opts,lambda *a:None,5,"dev")
+            self.generate.return_value=json.dumps(dict(target="replan",reason="Try original strategy"))
+            row=choose(self.t,self.state)
+            fc.settle(self.b,self.state,self.t,row,"ineffective","Identical measured failure")
+            t=dict(task=self.t["task"],check=self.t["check"])
+            fresh=dict(log=[],workspace_head="accepted",workspace_checkpoint=self.state["workspace_checkpoint"])
+            self.generate.return_value=json.dumps(dict(target="delegate",reason="Use independent author"))
+            self.assertEqual(choose(t,fresh)["action"],"delegate")
+            packet=self.generate.call_args.args[2]
+            self.assertNotIn("replan",packet["choices"])
+            self.assertEqual(packet["compatible_recovery_history"][0]["outcome"],"ineffective")
+            # Different contract, target capability or candidate may try again.
+            self.generate.return_value=json.dumps(dict(target="replan",reason="Use corrected approach"))
+            for changed,state,opts in (
+                (dict(task=t["task"],check="Different contract"),fresh,options),
+                (dict(task=t["task"],check=t["check"]),fresh,dict(options,replan="new corrected test")),
+                (dict(task=t["task"],check=t["check"]),dict(fresh,workspace_checkpoint=dict(candidate=dict(body=dict(diff="changed")))),options)):
+                self.assertEqual(choose(changed,state,opts)["action"],"replan")
+
+    def test_unverified_transport_and_success_are_not_blacklisted(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",{"AGENT_FARM_MEMORY_DIR":tmp}):
+            for outcome in ("unverified","verified"):
+                t=dict(task=self.t["task"],check=self.t["check"]+outcome)
+                state=dict(log=[],workspace_head="head",workspace_checkpoint=self.state["workspace_checkpoint"])
+                choose=lambda ticket:fc.choose(self.b,state,ticket,"qa:fp:0",{"failure":"same"},{"replan":"test"},lambda *a:None,5,"dev")
+                self.generate.return_value=json.dumps(dict(target="replan",reason="Concrete test"))
+                row=choose(t)
+                fc.settle(self.b,state,t,row,outcome,"Recorded outcome")
+                self.assertIsNotNone(choose(dict(task=t["task"],check=t["check"])))
+                self.assertIn("replan",self.generate.call_args.args[2]["choices"])
+
     def test_acceptance_marks_only_pending_strategy(self):
         self.t["foreman_decisions"]=[dict(action="replan",outcome="ineffective"),
                                     dict(action="delegate_plan",reason="new model",incident="new")]
